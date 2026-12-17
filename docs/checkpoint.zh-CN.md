@@ -1,6 +1,6 @@
 # 历史权重与复现
 
-[简体中文](checkpoint.zh-CN.md) · [English](checkpoint.en.md) · [日本語](checkpoint.ja.md) · [Overview](../README.md)
+[简体中文](checkpoint.zh-CN.md) · [English](checkpoint.en.md) · [日本語](checkpoint.ja.md) · [Overview](../README_ZH.md)
 
 本项目现在发布本地留存的 62 类历史检查点，供复现推理界面；不是本轮重新训练或重新评测的模型。原文件记录时间为 2026-06-16，不能据此重建当时的完整训练环境与数据划分。
 

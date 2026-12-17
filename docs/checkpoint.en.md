@@ -1,6 +1,6 @@
 # Historical checkpoint and reproduction
 
-[简体中文](checkpoint.zh-CN.md) · [English](checkpoint.en.md) · [日本語](checkpoint.ja.md) · [Overview](../README_EN.md)
+[简体中文](checkpoint.zh-CN.md) · [English](checkpoint.en.md) · [日本語](checkpoint.ja.md) · [Overview](../README.md)
 
 A retained local 62-class checkpoint is published for reproducing inference and the workbench. It was not retrained or re-evaluated in this maintenance. The original file timestamp is 2026-06-16; that does not reconstruct its full training environment or exact split.
 
