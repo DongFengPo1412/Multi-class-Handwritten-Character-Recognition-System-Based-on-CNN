@@ -73,7 +73,7 @@ python src/test_new_patterns.py
 | 表示まで遅い | 同一ワーカー内のCNN・クラウド、80 ms確認、実機性能。固定時間ではありません。 |
 | 新環境で学習失敗 | Torch／torchvision、scheduler、ダウンロード、Windows多重プロセス。 |
 
-2026-10-23修正：重み欠落・非互換は初期化エラーとして終了し、デスクトップに通知します。無作為モデルでの推論はしません。新規信頼性7件、既存分割3件・補正7件が通過しました。再学習、実撮影評価、クラウド呼出しは行っていません。実画像評価とデータ版の記録は今後必要です。
+次のコマンドで[信頼性テスト](../tests/test_reliability.py)7件と[ダウンロード処理のテスト](../tests/test_checkpoint_download.py)6件を実行します。後者はメモリ上の模擬応答を使い、GitHubに接続せずにサイズとハッシュの照合や既存ファイルの保護を検証します。
 
 ```powershell
 python -B -m unittest discover -s tests -v

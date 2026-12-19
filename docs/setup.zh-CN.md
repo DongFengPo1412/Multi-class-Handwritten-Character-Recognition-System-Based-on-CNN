@@ -73,7 +73,7 @@ python src/test_new_patterns.py
 | 结果显示很慢 | 单工作线程中的CNN及云请求、80 ms轮询、实际硬件；无固定时延保证。 |
 | 新环境训练报错 | Torch/torchvision版本、scheduler接口、数据下载和Windows多进程。 |
 
-2026-10-23修复：缺失或不兼容权重立即报错，不使用随机模型继续识别；桌面入口给出初始化错误。7项新增可靠性测试、原3项分割断言和7组纠错用例通过，没有重新训练、相机评测或云请求。后续需要独立真实照片评测与数据版本记录。
+以下命令运行 7 项[可靠性测试](../tests/test_reliability.py)和 6 项[下载器测试](../tests/test_checkpoint_download.py)。下载器使用内存中的模拟响应检查文件大小、哈希值及已有权重的保护逻辑，无需访问 GitHub。
 
 ```powershell
 python -B -m unittest discover -s tests -v

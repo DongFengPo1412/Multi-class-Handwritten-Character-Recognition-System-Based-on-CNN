@@ -41,7 +41,7 @@ See [source, architecture, and equations](docs/technical-notes.en.md). Lexicon d
 
 Stored screenshots cover digits, multiple lines, phone-like strings, and mixed sequences. Curves and confusion-matrix images are historical illustrations, not independent proof of current accuracy or speed.
 
-Three segmentation assertions and seven correction cases passed in this audit. Training, camera trials, and cloud calls were not rerun. The historical ablation JSON is retained with its [evaluation limits](docs/technical-notes.en.md#evaluation): synthetic sequences and ground-truth-derived geometry do not establish camera-to-text accuracy.
+Offline checks passed for 3 segmentation cases, 7 correction cases and 13 unit tests covering reliability and checkpoint downloads. The [historical ablation](docs/technical-notes.en.md#evaluation) used synthetic sequences and geometry derived from ground truth. End-to-end camera accuracy remains unmeasured.
 
 ## Quick start
 
@@ -59,7 +59,7 @@ Space recognizes/resumes; Enter/Esc resumes; C switches cameras; B toggles the c
 
 The local vocabulary is `0–9/A–Z/a–z`, without Chinese, punctuation, or an end-to-end cursive sequence model. Segmentation, layout, and correction are heuristics that can split, merge, or rewrite text incorrectly.
 
-Training/validation use disjoint 90/10 indices with seed 42 and separate dataset views; validation has no stochastic augmentation. Training and DataLoader workers are seeded. Historical curves were not regenerated, and these fixes do not establish an accuracy improvement. 2026-10-23 fixes: missing or incompatible checkpoints abort initialization, with a desktop error dialog, instead of random-model inference. Seven new reliability tests plus the existing three segmentation assertions and seven correction cases passed. No retraining, camera evaluation, or cloud request was performed. Real-photo evaluation and dataset versioning remain future work.
+The current training code uses disjoint 90/10 training and validation splits with seed 42, seeded workers and deterministic validation transforms. The released checkpoint predates these changes. Missing or incompatible weights stop initialization and trigger a desktop error dialog. The historical curves do not measure the effect of these changes.
 
 ## Attribution and license
 

@@ -73,7 +73,7 @@ The former has three segmentation assertions, the latter seven constructed-proba
 | Slow result display | CNN/cloud in one worker, 80 ms polling, actual hardware; no fixed latency. |
 | Fresh training fails | Torch/torchvision versions, scheduler API, downloads, Windows multiprocessing. |
 
-2026-10-23 fixes: missing or incompatible checkpoints abort initialization, with a desktop error dialog, instead of random-model inference. Seven new reliability tests plus the existing three segmentation assertions and seven correction cases passed. No retraining, camera evaluation, or cloud request was performed. Real-photo evaluation and dataset versioning remain future work.
+The following command runs 7 [reliability tests](../tests/test_reliability.py) and 6 [downloader tests](../tests/test_checkpoint_download.py). In-memory responses exercise size and hash checks and the handling of existing weights without contacting GitHub.
 
 ```powershell
 python -B -m unittest discover -s tests -v
