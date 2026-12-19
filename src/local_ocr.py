@@ -240,10 +240,11 @@ def split_line_into_words(line_boxes, is_vertical):
             gap = b2[0] - (b1[0] + b1[2])
             char_size = (b1[2] + b2[2]) / 2.0
             
-        # Space detection threshold: gap is larger than 0.55 * average character size
-        # and at least 10 pixels to prevent noise splitting
+        # Thin glyphs (e.g. 1) leave a wider gap even at a fixed pitch.
         space_threshold = max(10.0, 0.55 * char_size)
-        
+        if not is_vertical and min(b1[2] / b1[3], b2[2] / b2[3]) < 0.45:
+            space_threshold = max(space_threshold, 0.62 * min(b1[3], b2[3]))
+
         if gap > space_threshold:
             words.append(current_word)
             current_word = [b2]

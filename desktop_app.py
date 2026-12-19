@@ -487,6 +487,7 @@ class OCRDesktopApp:
             else:
                 warning_msg = "[Warning] Failed to read frame from camera. Check camera connection or index."
                 print(warning_msg)
+                self.current_frame = self.current_roi = None
                 self.notice.configure(text=warning_msg)
                 
         self.root.after(30, self.update_camera)
@@ -504,13 +505,13 @@ class OCRDesktopApp:
         self.recognize_button.configure(state="disabled", text="Recognizing...")
         self.status_badge.configure(text="FREEZE", bg=COLORS["orange"])
         self.add_log("画面已定格。正在运行推理识别与纠错处理...")
-        self.pending = self.executor.submit(self.run_recognition, self.current_roi.copy())
+        self.pending = self.executor.submit(self.run_recognition, self.current_roi.copy(), self.baidu_enabled)
 
-    def run_recognition(self, roi):
+    def run_recognition(self, roi, use_cloud):
         local = self.recognizer.recognize(roi)
         baidu = None
         error = ""
-        if self.baidu_enabled and self.baidu_client is not None:
+        if use_cloud and self.baidu_enabled and self.baidu_client is not None:
             try:
                 baidu = self.baidu_client.recognize_ndarray(roi)
             except Exception as exc:
@@ -589,18 +590,29 @@ class OCRDesktopApp:
         else:
             self.baidu_card.set_result("已禁用", "")
 
+        changed = [f"#{i} {raw}→{decoded}"
+                   for i, (raw, decoded) in enumerate(zip(local.raw_text, local.corrected_text), 1)
+                   if raw != decoded]
+        if changed:
+            self.add_log("纠错位置（含空格） " + "，".join(changed))
         if local.uncertain:
             details = " | ".join(local.uncertain)
             self.add_log(
                 f"{len(local.uncertain)} 个不确定字符. {details}",
                 f"{len(local.uncertain)} 个不确定字符. 点击展开查看详情.",
             )
-        else:
+        elif not local.character_count:
+            self.add_log("未检测到字符。")
+        elif not changed:
             self.add_log("识别完成。所有字符均高置信度通过。")
 
     def unfreeze(self):
         self.frozen = False
-        self.recognize_button.configure(text="Recognize")
+        if self.pending is not None:
+            # Running work may finish, but only the current frozen frame owns a result.
+            self.pending.cancel()
+            self.pending = None
+        self.recognize_button.configure(state="normal", text="Recognize")
         self.status_badge.configure(text="LIVE", bg=COLORS["green"])
         self.add_log("定格已解除，恢复实时相机画面与二值化跟踪。")
 
@@ -613,6 +625,9 @@ class OCRDesktopApp:
         )
 
     def switch_camera(self):
+        if self.frozen:
+            self.unfreeze()
+        self.current_frame = self.current_roi = None
         self.capture.release()
         self.camera_position = (self.camera_position + 1) % len(self.camera_indices)
         index = self.camera_indices[self.camera_position]

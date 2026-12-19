@@ -41,7 +41,7 @@ See [source, architecture, and equations](docs/technical-notes.en.md). Lexicon d
 
 Stored screenshots cover digits, multiple lines, phone-like strings, and mixed sequences. Curves and confusion-matrix images are historical illustrations, not independent proof of current accuracy or speed.
 
-Offline checks passed for 3 segmentation cases, 7 correction cases and 13 unit tests covering reliability and checkpoint downloads. The [historical ablation](docs/technical-notes.en.md#evaluation) used synthetic sequences and geometry derived from ground truth. End-to-end camera accuracy remains unmeasured.
+Offline checks passed for 3 segmentation cases, 7 correction cases and 16 unit tests. Digit-only strings retain their original readings. Resuming the preview discards late results from the previous frame. The [historical ablation](docs/technical-notes.en.md#evaluation) used synthetic sequences and geometry derived from ground truth. End-to-end camera accuracy remains unmeasured.
 
 ## Quick start
 

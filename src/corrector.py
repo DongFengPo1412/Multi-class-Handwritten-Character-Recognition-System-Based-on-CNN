@@ -327,6 +327,10 @@ class HandwrittenCorrector:
         if n == 11 and digits_count >= 8 and raw_str[0] in ('1', 'l', 'I', 'i'):
             return "phone_number"
             
+        # A plate mask forces a letter. A digit alone is not evidence of a plate.
+        if raw_str.isdigit():
+            return "numeric"
+
         # 3. Check Chinese License Plate (7 or 8 chars, pos 1 is city letter or letter-like, mostly digits)
         if (n == 7 or n == 8) and (raw_str[1].isalpha() or raw_str[1] in ('8', '0', '3', '6', '2', '5')) and digits_count >= 4:
             return "license_plate"
@@ -465,6 +469,9 @@ class HandwrittenCorrector:
         
         # 2. Detect pattern
         pattern = self.detect_pattern(raw_str)
+        if raw_str.isdigit():
+            # Preserve digit sequences, including IDs and telephone numbers.
+            return raw_str, raw_str, pattern
         
         # 3. Apply pattern mask first
         masked_probs = self.apply_pattern_mask(probs, pattern)

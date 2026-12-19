@@ -71,4 +71,43 @@ class ReliabilityTests(unittest.TestCase):
         self.assertEqual(result.lower(), 'aa')
 
 
+class SequenceAndFrameTests(unittest.TestCase):
+    def test_numeric_sequences_never_trigger_plate_masks(self):
+        corrector = HandwrittenCorrector()
+        for length in (6, 7, 8):
+            for prefix in range(100):
+                text = f"{prefix:02}" + "8" * (length - 2)
+                probs = torch.full((length, 62), .001 / 61)
+                for row, digit in zip(probs, text):
+                    row[char_to_idx[digit]] = .999
+                self.assertEqual(corrector.decode_sequence(list(probs), [.6]*length, [1.]*length),
+                                 (text, text, "numeric"))
+
+    def test_narrow_digits_keep_pitch_but_allow_word_breaks(self):
+        from src.local_ocr import split_line_into_words
+        boxes = [(50, 137, 15, 52), (88, 137, 36, 52), (134, 137, 37, 52),
+                 (215, 137, 15, 52), (261, 137, 15, 52)]
+        self.assertEqual(split_line_into_words(boxes, False), [boxes[:3], boxes[3:]])
+
+    def test_resuming_drops_late_results(self):
+        from concurrent.futures import Future
+        from unittest.mock import Mock
+        from desktop_app import OCRDesktopApp
+        app = OCRDesktopApp.__new__(OCRDesktopApp)
+        app.root, app.status_badge, app.recognize_button = Mock(), Mock(), Mock()
+        app.show_result, app.add_log = Mock(), Mock()
+        app.frozen = True
+        first = app.pending = Future()
+        first.set_running_or_notify_cancel()
+        app.start_recognition()
+        first.set_result(("old", None, ""))
+        app.poll_result()
+        app.show_result.assert_not_called()
+        app.frozen = True
+        app.pending = Future()
+        app.pending.set_result(("new", None, ""))
+        app.poll_result()
+        app.show_result.assert_called_once_with("new", None, "")
+
+
 if __name__ == '__main__': unittest.main()

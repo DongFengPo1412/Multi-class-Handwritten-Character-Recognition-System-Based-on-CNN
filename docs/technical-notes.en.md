@@ -32,7 +32,7 @@ Density controls dilation/erosion. Crops are resized to a longest side of 20, pl
 \Delta x=14-\frac{M_{10}}{M_{00}},\qquad \Delta y=14-\frac{M_{01}}{M_{00}}
 ```
 
-Nearest-neighbor direction votes choose rows/columns. Gaps above `max(10,0.55×mean character size)` separate words. Relative height uses a global ROI baseline, not a per-line maximum; horizontal line results are ultimately joined with spaces.
+Nearest-neighbor votes select the reading direction. The word gap threshold is `max(10, 0.55 × mean character size)` pixels. In horizontal text, if either adjacent glyph has an aspect ratio below 0.45, the threshold is at least 62% of the shorter glyph’s height. This keeps strings such as “111” together. Relative height uses the entire ROI, and horizontal lines are joined with spaces.
 
 <a id="network"></a>
 
@@ -65,6 +65,8 @@ W^*=\arg\max_{W\in D_N}\sum_{i=1}^{N}\ln\left(p_i(w_i^{lower})+p_i(w_i^{upper})+
 Scoring now iterates over `pruned_candidates`, not the full candidate list. No O(1) decoding, fixed latency, or lossless speedup is claimed.
 
 Length/count rules select 18-character ID-like, 11-character phone-like, plate-like, alphabetic, or numeric masks. They do not validate checksums, real phone numbers, or Chinese province characters. A wrongly inferred format can overconstrain output.
+
+Digit-only sequences bypass masks and geometry adjustments. The workbench logs changed characters and discards pending results when the preview resumes or the camera changes.
 
 GUI 30 ms is an additional callback delay, and results are polled every 80 ms; neither guarantees 30 FPS or 22.6 ms. One worker executes local then cloud processing, so the optional request delays joint display. Missing or incompatible weights abort initialization with an error, shown by the desktop entry as a dialog; inference never falls back to randomly initialized weights.
 
