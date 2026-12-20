@@ -495,6 +495,12 @@ class HandwrittenCorrector:
         if pattern not in structured_patterns:
             alpha_decoded, _ = self.try_alpha_lexicon_decode(probs, aspect_ratios, relative_heights, raw_str)
 
+        # A majority of letters alone does not justify deleting digits from a
+        # model number. Require a matching word before accepting this mask.
+        mixed_alpha = pattern == "alpha" and any(ch.isdigit() for ch in raw_str)
+        if mixed_alpha and alpha_decoded is None:
+            return raw_str, raw_str, "neutral"
+
         if alpha_decoded is not None:
             decoded_str = alpha_decoded
             pattern = "alpha"
@@ -513,7 +519,7 @@ class HandwrittenCorrector:
             
         # A guessed format cannot overrule a strong reading or create an
         # unsupported substitute by renormalizing a nearly empty mask.
-        if pattern in structured_patterns and raw_str != decoded_str:
+        if (pattern in structured_patterns or mixed_alpha) and raw_str != decoded_str:
             for source, target, p in zip(raw_str, decoded_str, probs):
                 if source.lower() == target.lower():
                     continue

@@ -145,13 +145,29 @@ class CloudTests(unittest.TestCase):
 class IdentifierTests(unittest.TestCase):
     def test_strong_mixed_identifiers_are_not_masked(self):
         decoder = HandwrittenCorrector()
-        for text in ("888888A", "888888X", "888888Y", "123456A", "A1234567", "12345X"):
+        for text in ("888888A", "888888X", "888888Y", "123456A", "A1234567", "12345X",
+                     "STM32", "USB3", "LED5", "ESP32", "HELL0"):
             with self.subTest(text=text):
                 probs = torch.full((len(text), 62), 0.001 / 61)
                 for p, ch in zip(probs, text):
                     p[char_to_idx[ch]] = 0.999
                 raw, decoded, _ = decoder.decode_sequence(list(probs), [.6]*len(text), [1.]*len(text))
                 self.assertEqual((raw, decoded), (text, text))
+
+    def test_mixed_word_needs_lexicon_and_original_probability_support(self):
+        decoder = HandwrittenCorrector()
+        for text, letter, support, expected in (("HELL0", "O", .25, "HELLO"),
+                                                ("HELL0", "O", .02, "HELL0"),
+                                                ("USB3", "B", .25, "USB3")):
+            with self.subTest(text=text, support=support):
+                probs = torch.zeros((len(text), 62))
+                for p, ch in zip(probs, text):
+                    p[char_to_idx[ch]] = 1.
+                probs[-1, char_to_idx[text[-1]]] = .65
+                probs[-1, char_to_idx[letter]] = support
+                probs[-1, char_to_idx["7"]] = .35 - support
+                raw, decoded, _ = decoder.decode_sequence(list(probs), [.6]*len(text), [1.]*len(text))
+                self.assertEqual((raw, decoded), (text, expected))
 
     def test_nearly_empty_mask_cannot_invent_a_letter(self):
         decoder = HandwrittenCorrector()

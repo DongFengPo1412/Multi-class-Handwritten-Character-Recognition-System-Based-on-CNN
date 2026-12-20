@@ -66,7 +66,7 @@ Scoring now iterates over `pruned_candidates`, not the full candidate list. No O
 
 Length/count rules select 18-character ID-like, 11-character phone-like, plate-like, alphabetic, or numeric masks. They do not validate checksums, real phone numbers, or Chinese province characters. A wrongly inferred format can overconstrain output.
 
-Digit-only strings bypass masks and geometry corrections. For phone, ID, plate and numeric masks, a change beyond letter case is rejected for the whole string if the original character scores ≥ 0.90 or the proposed character scores < 0.10 before masking (both cases combined for a proposed letter). The workbench logs changed positions.
+Digit-only strings bypass masks and geometry corrections. For phone, ID, plate and numeric masks, a change beyond letter case is rejected for the whole string if the original character scores ≥ 0.90 or the proposed character scores < 0.10 before masking (both cases combined for a proposed letter). Mixed strings classified as alphabetic must pass the same check and match a lexicon candidate. The workbench logs changed positions.
 
 GUI 30 ms is an additional callback delay, and results are polled every 80 ms; neither guarantees 30 FPS or 22.6 ms. One worker executes local then cloud processing, so the optional request delays joint display. Missing or incompatible weights abort initialization with an error, shown by the desktop entry as a dialog; inference never falls back to randomly initialized weights.
 
