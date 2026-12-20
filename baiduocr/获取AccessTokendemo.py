@@ -17,12 +17,17 @@ def main():
         'Accept': 'application/json'
     }
 
-    response = requests.request(
-        "POST", url, params=params, headers=headers, data=payload.encode("utf-8")
-    )
-
-    response.encoding = "utf-8"
-    print(response.text)
+    try:
+        response = requests.request(
+            "POST", url, params=params, headers=headers, data=payload.encode("utf-8"), timeout=15
+        )
+        response.raise_for_status()
+        if response.json().get("access_token"):
+            print("Access Token 获取成功")
+            return
+    except (requests.RequestException, ValueError):
+        pass
+    raise SystemExit("Access Token 获取失败")
 
 
 if __name__ == '__main__':

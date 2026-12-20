@@ -8,6 +8,16 @@ from pathlib import Path
 class BaiduOCRUnavailable(Exception):
     pass
 
+def _request_error(operation, exc):
+    # HTTP exceptions and service messages can include credentials in the URL.
+    status = getattr(getattr(exc, "response", None), "status_code", None)
+    if isinstance(status, int) and 100 <= status <= 599:
+        return BaiduOCRUnavailable(f"{operation}失败 (HTTP {status})")
+    if isinstance(exc, requests.Timeout):
+        return BaiduOCRUnavailable(f"{operation}超时")
+    return BaiduOCRUnavailable(f"{operation}失败")
+
+
 class BaiduOCRLine:
     def __init__(self, text: str, confidence: float | None):
         self.text = text
@@ -40,8 +50,8 @@ class BaiduOCRClient:
                     if api_match and secret_match:
                         self.api_key = api_match.group(1)
                         self.secret_key = secret_match.group(1)
-                except Exception as e:
-                    raise BaiduOCRUnavailable(f"读取 key.txt 失败: {e}")
+                except Exception:
+                    raise BaiduOCRUnavailable("读取 key.txt 失败") from None
                     
         if not (self.api_key and self.secret_key):
             raise BaiduOCRUnavailable(
@@ -64,16 +74,15 @@ class BaiduOCRClient:
             response.raise_for_status()
             data = response.json()
             token = data.get("access_token")
-            if not token:
-                msg = data.get("error_description") or data.get("error") or str(data)
-                raise BaiduOCRUnavailable(f"获取 Access Token 失败: {msg}")
-            self.access_token = token
-        except Exception as e:
-            if isinstance(e, BaiduOCRUnavailable):
-                raise e
-            raise BaiduOCRUnavailable(f"获取 Access Token 连接失败: {e}")
+        except Exception as exc:
+            raise _request_error("获取 Access Token", exc) from None
+        if not isinstance(token, str) or not token:
+            raise BaiduOCRUnavailable("未获取到有效的 Access Token")
+        self.access_token = token
 
-    def recognize_ndarray(self, roi_image):
+    def recognize_ndarray(self, roi_image, *, cancel=None):
+        if cancel is not None and cancel.is_set():
+            return None
         if not self.access_token:
             self.ensure_ready()
             
@@ -93,15 +102,18 @@ class BaiduOCRClient:
         }
         headers = {"Content-Type": "application/x-www-form-urlencoded"}
         
+        # Cancellation may arrive while authenticating or encoding the image.
+        if cancel is not None and cancel.is_set():
+            return None
         try:
             response = requests.post(url, params=params, data=data, headers=headers, timeout=30)
             response.raise_for_status()
             res_data = response.json()
-        except Exception as e:
-            raise RuntimeError(f"OCR 请求失败: {e}")
-            
-        if "error_code" in res_data:
-            raise RuntimeError(f"OCR 调用失败 [{res_data['error_code']}]：{res_data.get('error_msg', '未知错误')}")
+        except Exception as exc:
+            raise _request_error("OCR 请求", exc) from None
+
+        if not isinstance(res_data, dict) or "error_code" in res_data:
+            raise BaiduOCRUnavailable("OCR 服务未返回有效结果")
             
         words_result = res_data.get("words_result", [])
         lines = []

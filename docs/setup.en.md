@@ -40,6 +40,8 @@ Run `python desktop_app.py` from the repository root and confirm successful CNN 
 
 Configure cloud credentials through `BAIDU_OCR_API_KEY`/`BAIDU_OCR_SECRET_KEY` or ignored `baiduocr/key.txt`; see [key.example.txt](../baiduocr/key.example.txt). With credentials, initialization requests a token, and enabled recognition uploads JPEG/Base64 ROI data to Baidu. Local processing works without credentials. Never commit keys.
 
+Resuming, switching cameras, closing the app or disabling cloud OCR cancels pending uploads for that frame. Requests already sent cannot be recalled. Cloud errors omit URLs, credentials and response bodies.
+
 `camera_detect.py` is a separate historical interface/processing path; its screenshots or timing do not establish every behavior of the primary entry.
 
 <a id="training"></a>

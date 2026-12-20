@@ -511,4 +511,16 @@ class HandwrittenCorrector:
             decoded_str = "".join(decoded_chars)
             conf = 1.0
             
+        # A guessed format cannot overrule a strong reading or create an
+        # unsupported substitute by renormalizing a nearly empty mask.
+        if pattern in structured_patterns and raw_str != decoded_str:
+            for source, target, p in zip(raw_str, decoded_str, probs):
+                if source.lower() == target.lower():
+                    continue
+                support = float(p[char_to_idx[target]])
+                if target.isalpha():
+                    support += float(p[char_to_idx[target.swapcase()]])
+                if p[char_to_idx[source]] >= 0.90 or support < 0.10:
+                    return raw_str, raw_str, "neutral"
+
         return raw_str, decoded_str, pattern

@@ -1,0 +1,149 @@
+"""No camera, credentials or network needed for these checks."""
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+import io
+import runpy
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+import cv2
+import numpy as np
+import requests
+import torch
+
+from desktop_app import OCRDesktopApp
+from src.baidu_ocr import BaiduOCRClient, BaiduOCRUnavailable
+from src.corrector import HandwrittenCorrector, char_to_idx
+
+
+class CloudTests(unittest.TestCase):
+    def setUp(self):
+        self.roi = np.zeros((16, 16, 3), np.uint8)
+        with patch.dict("os.environ", BAIDU_OCR_API_KEY="fake-client",
+                        BAIDU_OCR_SECRET_KEY="fake-secret"):
+            self.client = BaiduOCRClient()
+
+    def test_cancel_before_local_completion(self):
+        for action in ("unfreeze", "switch_camera", "close", "toggle_twice", "unchanged"):
+            with self.subTest(action=action), ThreadPoolExecutor(max_workers=1) as worker:
+                started, proceed = Event(), Event()
+
+                def recognize(roi):
+                    started.set()
+                    self.assertTrue(proceed.wait(3))
+                    return "local"
+
+                app = OCRDesktopApp.__new__(OCRDesktopApp)
+                app.pending = app.cloud_cancel = None
+                app.executor, app.current_roi, app.frozen = worker, self.roi, False
+                app.baidu_enabled = True
+                app.camera_indices, app.camera_position = [0, 1], 0
+                for name in ("root", "capture", "open_camera", "recognize_button", "status_badge",
+                             "add_log", "camera_badge", "baidu_button", "baidu_badge", "baidu_client"):
+                    setattr(app, name, Mock())
+                app.recognizer = Mock(recognize=recognize)
+                app.start_recognition()
+                future = app.pending
+                try:
+                    self.assertTrue(started.wait(3))
+                    if action == "toggle_twice":
+                        app.toggle_baidu()
+                        app.toggle_baidu()
+                    elif action != "unchanged":
+                        getattr(app, action)()
+                    if action == "unfreeze":
+                        # A new capture must not clear the old token.
+                        app.start_recognition()
+                finally:
+                    proceed.set()
+                result = future.result(timeout=3)
+                if action == "unfreeze":
+                    app.pending.result(timeout=3)
+                expected = int(action in ("unfreeze", "unchanged"))
+                self.assertEqual(app.baidu_client.recognize_ndarray.call_count, expected)
+                if action != "unchanged":
+                    self.assertEqual(result, ("local", None, ""))
+
+    @patch("src.baidu_ocr.requests.post")
+    def test_cancel_during_encoding(self, post):
+        self.client.access_token = "fake-token"
+        cancel = Event()
+        encoded = cv2.imencode(".jpg", self.roi)
+
+        def encode(*args):
+            cancel.set()
+            return encoded
+
+        with patch("src.baidu_ocr.cv2.imencode", side_effect=encode):
+            self.assertIsNone(self.client.recognize_ndarray(self.roi, cancel=cancel))
+        post.assert_not_called()
+
+    @patch("src.baidu_ocr.requests.post")
+    def test_http_error_hides_query_parameters(self, post):
+        response = requests.Response()
+        response.status_code = 503
+        response.url = "https://example.invalid/?client_secret=fake-secret&access_token=fake-token"
+        post.return_value = response
+        for token in (None, "fake-token"):
+            self.client.access_token = token
+            with self.assertRaises(BaiduOCRUnavailable) as caught:
+                self.client.recognize_ndarray(self.roi)
+            self.assertIn("HTTP 503", str(caught.exception))
+            self.assertNotIn("fake-", str(caught.exception))
+            self.assertNotIn("https", str(caught.exception))
+
+    def test_example_scripts_do_not_print_credentials(self):
+        examples = Path(__file__).resolve().parents[1] / "baiduocr"
+        with patch.dict("os.environ", BAIDU_OCR_API_KEY="fake-key", BAIDU_OCR_SECRET_KEY="fake-secret"):
+            for script in ("获取AccessTokendemo.py", "手写字体识别demo.py", "baidu_ocr.py"):
+                output = io.StringIO()
+                with self.subTest(script=script), redirect_stdout(output), redirect_stderr(output), \
+                        patch("sys.argv", [script, "input.jpg"]), patch("requests.request") as call, \
+                        patch("requests.post", side_effect=requests.Timeout("fake-secret")):
+                    call.return_value.json.return_value = {"access_token": "fake-token"}
+                    call.return_value.text = "fake-token"
+                    try:
+                        runpy.run_path(str(examples / script), run_name="__main__")
+                    except SystemExit as exc:
+                        self.assertNotIn("fake-", str(exc))
+                    self.assertNotIn("fake-", output.getvalue())
+
+    @patch("src.baidu_ocr.requests.post")
+    def test_response_diagnostics_are_not_echoed(self, post):
+        post.return_value.json.return_value = {
+            "error_code": 42, "error_msg": "fake-token", "error_description": "fake-secret"
+        }
+        for token in (None, "fake-token"):
+            self.client.access_token = token
+            with self.assertRaises(BaiduOCRUnavailable) as caught:
+                self.client.recognize_ndarray(self.roi)
+            self.assertNotIn("fake-", str(caught.exception))
+
+
+class IdentifierTests(unittest.TestCase):
+    def test_strong_mixed_identifiers_are_not_masked(self):
+        decoder = HandwrittenCorrector()
+        for text in ("888888A", "888888X", "888888Y", "123456A", "A1234567", "12345X"):
+            with self.subTest(text=text):
+                probs = torch.full((len(text), 62), 0.001 / 61)
+                for p, ch in zip(probs, text):
+                    p[char_to_idx[ch]] = 0.999
+                raw, decoded, _ = decoder.decode_sequence(list(probs), [.6]*len(text), [1.]*len(text))
+                self.assertEqual((raw, decoded), (text, text))
+
+    def test_nearly_empty_mask_cannot_invent_a_letter(self):
+        decoder = HandwrittenCorrector()
+        probs = torch.zeros((7, 62))
+        for p, ch in zip(probs, "888888A"):
+            p[char_to_idx[ch]] = 1.
+        probs[1, char_to_idx["8"]] = .78
+        probs[1, char_to_idx["3"]] = .20
+        probs[1, char_to_idx["B"]] = .02
+        raw, decoded, _ = decoder.decode_sequence(list(probs), [.6]*7, [1.]*7)
+        self.assertEqual((raw, decoded), ("888888A", "888888A"))
+
+
+if __name__ == "__main__":
+    unittest.main()

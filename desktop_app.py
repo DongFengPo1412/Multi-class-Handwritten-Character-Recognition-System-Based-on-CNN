@@ -1,13 +1,14 @@
 import sys
 import tkinter as tk
 from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 from tkinter import ttk
 
 import cv2
 import numpy as np
 from PIL import Image, ImageTk
 
-from src.baidu_ocr import BaiduOCRClient
+from src.baidu_ocr import BaiduOCRClient, BaiduOCRUnavailable
 from src.local_ocr import LocalOCRRecognizer
 
 
@@ -110,6 +111,7 @@ class OCRDesktopApp:
         self.frozen = False
         self.executor = ThreadPoolExecutor(max_workers=1)
         self.pending = None
+        self.cloud_cancel = None
         self.current_frame = None
         self.current_roi = None
         self.video_photo = None
@@ -433,7 +435,7 @@ class OCRDesktopApp:
             self.baidu_enabled = False
             self.baidu_badge.configure(text="BAIDU OFFLINE", bg="#7d848d")
             self.baidu_button.configure(text="Baidu: Off")
-            self.baidu_card.set_result("--", str(exc))
+            self.baidu_card.set_result("--", str(exc) if isinstance(exc, BaiduOCRUnavailable) else "百度 OCR 初始化失败")
 
     def update_camera(self):
         if not self.frozen:
@@ -505,17 +507,25 @@ class OCRDesktopApp:
         self.recognize_button.configure(state="disabled", text="Recognizing...")
         self.status_badge.configure(text="FREEZE", bg=COLORS["orange"])
         self.add_log("画面已定格。正在运行推理识别与纠错处理...")
-        self.pending = self.executor.submit(self.run_recognition, self.current_roi.copy(), self.baidu_enabled)
+        # Each freeze owns its own token. A later frame cannot revive an old request.
+        self.cloud_cancel = Event()
+        if not self.baidu_enabled:
+            self.cloud_cancel.set()
+        self.pending = self.executor.submit(self.run_recognition, self.current_roi.copy(), self.cloud_cancel)
 
-    def run_recognition(self, roi, use_cloud):
+    def run_recognition(self, roi, cancel):
         local = self.recognizer.recognize(roi)
         baidu = None
         error = ""
-        if use_cloud and self.baidu_enabled and self.baidu_client is not None:
+        if not cancel.is_set() and self.baidu_client is not None:
             try:
-                baidu = self.baidu_client.recognize_ndarray(roi)
-            except Exception as exc:
+                baidu = self.baidu_client.recognize_ndarray(roi, cancel=cancel)
+            except BaiduOCRUnavailable as exc:
                 error = str(exc)
+            except Exception:
+                error = "百度 OCR 识别失败"
+        if cancel.is_set():
+            return local, None, ""
         return local, baidu, error
 
     def poll_result(self):
@@ -526,6 +536,8 @@ class OCRDesktopApp:
             self.recognize_button.configure(state="normal", text="Resume")
             try:
                 local, baidu, error = future.result()
+                if self.cloud_cancel is not None and self.cloud_cancel.is_set():
+                    baidu, error = None, ""
                 self.show_result(local, baidu, error)
             except Exception as exc:
                 self.add_log(f"Recognition failed: {exc}")
@@ -606,18 +618,24 @@ class OCRDesktopApp:
         elif not changed:
             self.add_log("识别完成。所有字符均高置信度通过。")
 
-    def unfreeze(self):
-        self.frozen = False
+    def cancel_frame(self):
+        if self.cloud_cancel is not None:
+            self.cloud_cancel.set()
         if self.pending is not None:
-            # Running work may finish, but only the current frozen frame owns a result.
             self.pending.cancel()
             self.pending = None
+
+    def unfreeze(self):
+        self.cancel_frame()
+        self.frozen = False
         self.recognize_button.configure(state="normal", text="Recognize")
         self.status_badge.configure(text="LIVE", bg=COLORS["green"])
         self.add_log("定格已解除，恢复实时相机画面与二值化跟踪。")
 
     def toggle_baidu(self):
         self.baidu_enabled = not self.baidu_enabled
+        if not self.baidu_enabled and self.cloud_cancel is not None:
+            self.cloud_cancel.set()
         self.baidu_button.configure(text=f"Baidu: {'On' if self.baidu_enabled else 'Off'}")
         self.baidu_badge.configure(
             text=f"BAIDU {'ON' if self.baidu_enabled else 'OFF'}",
@@ -635,6 +653,7 @@ class OCRDesktopApp:
         self.camera_badge.configure(text=f"CAM {index}")
 
     def close(self):
+        self.cancel_frame()
         self.capture.release()
         self.executor.shutdown(wait=False, cancel_futures=True)
         self.root.destroy()

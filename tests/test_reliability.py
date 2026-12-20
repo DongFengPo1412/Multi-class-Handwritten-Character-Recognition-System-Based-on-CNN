@@ -97,6 +97,7 @@ class SequenceAndFrameTests(unittest.TestCase):
         app.root, app.status_badge, app.recognize_button = Mock(), Mock(), Mock()
         app.show_result, app.add_log = Mock(), Mock()
         app.frozen = True
+        app.cloud_cancel = None
         first = app.pending = Future()
         first.set_running_or_notify_cancel()
         app.start_recognition()

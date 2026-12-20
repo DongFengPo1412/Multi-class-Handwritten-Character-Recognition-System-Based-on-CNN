@@ -14,10 +14,13 @@ def main():
         'Accept': 'application/json'
     }
 
-    response = requests.request("POST", url, headers=headers, data=payload.encode("utf-8"))
-
-    response.encoding = "utf-8"
-    print(response.text)
+    response = requests.request("POST", url, headers=headers, data=payload.encode("utf-8"), timeout=30)
+    response.raise_for_status()
+    data = response.json()
+    if "error_code" in data:
+        raise SystemExit("OCR 服务未返回有效结果")
+    for line in data.get("words_result", []):
+        print(line.get("words", ""))
 
 
 def get_access_token():
@@ -27,7 +30,15 @@ def get_access_token():
     """
     url = "https://aip.baidubce.com/oauth/2.0/token"
     params = {"grant_type": "client_credentials", "client_id": API_KEY, "client_secret": SECRET_KEY}
-    return str(requests.post(url, params=params).json().get("access_token"))
+    response = requests.post(url, params=params, timeout=15)
+    response.raise_for_status()
+    token = response.json().get("access_token")
+    if not token:
+        raise SystemExit("Access Token 获取失败")
+    return token
 
 if __name__ == '__main__':
-    main()
+    try:
+        main()
+    except (requests.RequestException, ValueError):
+        raise SystemExit("百度 OCR 请求或响应解析失败") from None

@@ -40,6 +40,8 @@ python -m pip install -r requirements.txt
 
 云端可通过`BAIDU_OCR_API_KEY`和`BAIDU_OCR_SECRET_KEY`环境变量，或忽略跟踪的`baiduocr/key.txt`配置；参照[key.example.txt](../baiduocr/key.example.txt)。有凭证时初始化会请求token；启用后ROI经JPEG/Base64发送百度服务。无凭证则本地路径仍可用。不要把密钥写入文档或提交。
 
+恢复预览、切换摄像头、退出或关闭云参考会取消当前帧尚未发送的上传请求。已发出的请求无法撤回。云端报错省略 URL、凭证及完整响应。
+
 历史入口`camera_detect.py`有不同界面与处理细节，不用它的截图或时序证明主入口所有行为。
 
 <a id="training"></a>

@@ -40,6 +40,8 @@ Tkinter・画面・カメラが必要です。学習・予測にはEMNIST取得�
 
 認証情報は`BAIDU_OCR_API_KEY`／`BAIDU_OCR_SECRET_KEY`、またはGit対象外の`baiduocr/key.txt`へ設定します。[key.example.txt](../baiduocr/key.example.txt)を参照してください。有効な情報があれば初期化時にトークンを取得し、有効化した認識ではROIをJPEG/Base64で百度へ送信します。認証情報なしでもローカル処理を使えます。秘密はコミットしません。
 
+プレビュー再開、カメラ切り替え、アプリ終了、クラウド OCR の無効化で、対象フレームの送信待ち要求を取り消します。送信済みの要求は撤回できません。エラー表示には URL、認証情報、応答本文を含めません。
+
 `camera_detect.py`は別の過去のUI・処理経路で、画面や時間を主入口の全挙動の根拠にはできません。
 
 <a id="training"></a>

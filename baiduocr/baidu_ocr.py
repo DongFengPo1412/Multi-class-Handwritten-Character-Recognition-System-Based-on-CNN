@@ -52,8 +52,7 @@ def get_access_token(api_key: str, secret_key: str) -> str:
     data = response.json()
     token = data.get("access_token")
     if not token:
-        message = data.get("error_description") or data.get("error") or str(data)
-        raise BaiduOcrError(f"获取 Access Token 失败：{message}")
+        raise BaiduOcrError("未获取到有效的 Access Token")
     return token
 
 
@@ -77,9 +76,7 @@ def recognize_handwriting(image_path: Path, access_token: str) -> dict:
     response.raise_for_status()
     data = response.json()
     if "error_code" in data:
-        raise BaiduOcrError(
-            f"OCR 调用失败 [{data['error_code']}]：{data.get('error_msg', '未知错误')}"
-        )
+        raise BaiduOcrError("OCR 服务未返回有效结果")
     return data
 
 
@@ -102,7 +99,10 @@ def main() -> int:
         api_key, secret_key = load_credentials(args.key_file)
         token = get_access_token(api_key, secret_key)
         result = recognize_handwriting(args.image, token)
-    except (BaiduOcrError, requests.RequestException, ValueError) as exc:
+    except (requests.RequestException, ValueError):
+        print("错误：百度 OCR 请求或响应解析失败", file=sys.stderr)
+        return 1
+    except BaiduOcrError as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 1
 
