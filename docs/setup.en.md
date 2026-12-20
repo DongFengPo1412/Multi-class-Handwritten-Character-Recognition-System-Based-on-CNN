@@ -42,7 +42,7 @@ Configure cloud credentials through `BAIDU_OCR_API_KEY`/`BAIDU_OCR_SECRET_KEY` o
 
 Resuming, switching cameras, closing the app or disabling cloud OCR cancels pending uploads for that frame. Requests already sent cannot be recalled. Cloud errors omit URLs, credentials and response bodies.
 
-`camera_detect.py` is a separate historical interface/processing path; its screenshots or timing do not establish every behavior of the primary entry.
+`camera_detect.py` is a separate historical interface/processing path; its screenshots or timing do not establish every behavior of the primary entry. The legacy interface centers a square up to 350 pixels wide. During camera retries, `c` changes cameras and `q` exits. Switching cameras or disabling cloud OCR discards pending results.
 
 <a id="training"></a>
 
@@ -66,7 +66,7 @@ python src/test_new_patterns.py
 python -B -m unittest discover -s tests -v
 ```
 
-The scripts cover 5 segmentation cases and 7 constructed probability cases. The final command runs 30 tests with synthetic data and local fixtures. These checks require no camera, released weights or cloud credentials. They do not estimate recognition accuracy.
+The scripts cover 12 segmentation cases and 7 constructed probability cases. The final command runs 32 tests with synthetic data and local fixtures. These checks require no camera, released weights or cloud credentials. They do not estimate recognition accuracy.
 
 | Symptom | Inspect |
 | :--- | :--- |
@@ -76,7 +76,7 @@ The scripts cover 5 segmentation cases and 7 constructed probability cases. The 
 | Slow result display | CNN/cloud in one worker, 80 ms polling, actual hardware; no fixed latency. |
 | Fresh training fails | Torch/torchvision versions, scheduler API, downloads, Windows multiprocessing. |
 
-The following command runs 7 [reliability tests](../tests/test_reliability.py) and 6 [downloader tests](../tests/test_checkpoint_download.py). In-memory responses exercise size and hash checks and the handling of existing weights without contacting GitHub.
+The following command includes 10 [reliability tests](../tests/test_reliability.py) and 6 [downloader tests](../tests/test_checkpoint_download.py). In-memory responses exercise size and hash checks and the handling of existing weights without contacting GitHub.
 
 ```powershell
 python -B -m unittest discover -s tests -v

@@ -125,6 +125,32 @@ def test_single_large_contour_is_split_into_lines():
     assert all(len(line) == 4 for line in lines), f"expected 4 chars per line, got {lines}"
 
 
+def test_crops_remain_aligned_to_binary_foreground():
+    for glyph in ("r", "I", "s", "d"):
+        binary = np.zeros((420, 420), dtype=np.uint8)
+        cv2.putText(binary, glyph, (30, 180), cv2.FONT_HERSHEY_SIMPLEX, 2.2, 255, 4, cv2.LINE_AA)
+        binary = (binary > 127).astype(np.uint8) * 255
+        assert segment_character_boxes(binary, [], 420) == [cv2.boundingRect(binary)], glyph
+
+
+def test_dotted_stems_cross_bands_but_ignore_isolated_specks():
+    for glyph in ("i", "j"):
+        binary = np.zeros((420, 420), dtype=np.uint8)
+        cv2.putText(binary, glyph, (30, 180), cv2.FONT_HERSHEY_SIMPLEX, 2.2, 255, 4)
+        box = cv2.boundingRect(binary)
+        binary[121:124, 190:193] = 255
+        assert segment_character_boxes(binary, [], 420) == [box], glyph
+
+
+def test_wide_arch_strokes_are_not_intercharacter_gaps():
+    for word in ("m", "aim", "mimic", "jump"):
+        binary = np.zeros((420, 420), dtype=np.uint8)
+        cv2.putText(binary, word, (30, 180), cv2.FONT_HERSHEY_SIMPLEX, 2.2, 255, 4)
+        boxes = segment_character_boxes(binary, [], 420)
+        assert len(boxes) == len(word), (word, boxes)
+        assert boxes[word.index("m")][2] > 45
+
+
 if __name__ == "__main__":
     test_merge_is_symmetric_for_distant_and_broken_strokes()
     test_line_height_protects_thin_letters_but_not_short_noise()
@@ -135,4 +161,7 @@ if __name__ == "__main__":
     test_wide_remainder_still_accepts_a_weaker_second_cut()
     test_multiline_reading_order()
     test_single_large_contour_is_split_into_lines()
+    test_crops_remain_aligned_to_binary_foreground()
+    test_dotted_stems_cross_bands_but_ignore_isolated_specks()
+    test_wide_arch_strokes_are_not_intercharacter_gaps()
     print("[+] segmentation tests passed")

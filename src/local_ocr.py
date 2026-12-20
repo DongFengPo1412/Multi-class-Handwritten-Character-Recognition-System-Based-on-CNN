@@ -317,7 +317,42 @@ def find_text_line_bands(binary_img):
 
     if not bands:
         return [(0, h - 1)]
+
+    # Projection smoothing can isolate a dot in a separate band or suppress it.
+    # Extend a band only when an actual stem beneath the dot supports the join.
+    _, _, stats, _ = cv2.connectedComponentsWithStats(binary_img)
+    dots = [(x, y, bw, bh) for x, y, bw, bh, area in stats[1:].tolist()
+            if area >= 16 and 0.6 * bh <= bw <= 1.6 * bh and bh >= 4]
+    if dots:
+        for index, (top, bottom) in enumerate(bands):
+            nearby = [d for d in dots if d[1] < top and top - d[1] <= 3 * d[3]]
+            if not nearby:
+                continue
+            stems = contour_boxes_in_band(binary_img, top, bottom, max(h, w))
+            for dot in nearby:
+                if any(is_dot_above_stem(dot, stem) for stem in stems):
+                    bands[index] = (min(bands[index][0], max(0, dot[1] - 1)), bottom)
+        bands = merge_close_runs(bands, max_gap=0)
     return bands
+
+
+def is_dot_above_stem(dot, stem):
+    dx, dy, dw, dh = dot
+    x, y, w, h = stem
+    gap = y - dy - dh
+    return (4 <= dh <= h * 0.35 and 0.6 * dh <= dw <= 1.6 * dh
+            and 0 <= gap <= 1.8 * dh and w <= h * 0.45
+            and x <= dx + dw / 2 <= x + w)
+
+
+STROKE_KERNEL = cv2.getStructuringElement(cv2.MORPH_RECT, (2, 2))
+
+
+def close_strokes(binary):
+    # Complementary anchors keep the even-sized kernel registered to the source.
+    padded = cv2.copyMakeBorder(binary, 1, 1, 1, 1, cv2.BORDER_CONSTANT, value=0)
+    expanded = cv2.dilate(padded, STROKE_KERNEL, anchor=(1, 1))
+    return cv2.erode(expanded, STROKE_KERNEL, anchor=(0, 0))[1:-1, 1:-1]
 
 
 def contour_boxes_in_band(binary_img, y1, y2, box_size):
@@ -325,13 +360,16 @@ def contour_boxes_in_band(binary_img, y1, y2, box_size):
     if band.size == 0:
         return []
 
-    kernel_close = cv2.getStructuringElement(cv2.MORPH_RECT, (2, 2))
-    closed = cv2.morphologyEx(band, cv2.MORPH_CLOSE, kernel_close)
-    
-    # 增加形态学开运算，直接在底层剔除微小毛刺和噪点
-    kernel_open = cv2.getStructuringElement(cv2.MORPH_RECT, (2, 2))
-    cleaned = cv2.morphologyEx(closed, cv2.MORPH_OPEN, kernel_open)
-    contours, _ = cv2.findContours(cleaned, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    closed = close_strokes(band)
+    # Opening identifies noise. Keep the full contour of each surviving stroke
+    # so that fine endpoints still reach the classifier.
+    cleaned = cv2.dilate(cv2.erode(closed, STROKE_KERNEL, anchor=(0, 0)),
+                         STROKE_KERNEL, anchor=(1, 1))
+    _, labels = cv2.connectedComponents(closed)
+    keep = np.zeros(labels.max() + 1, dtype=np.uint8)
+    keep[labels[cleaned > 0]] = 255
+    keep[0] = 0
+    contours, _ = cv2.findContours(keep[labels], cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
 
     boxes = []
     for cnt in contours:
@@ -366,6 +404,16 @@ def split_wide_box(binary_img, box):
     projection = np.sum(crop > 0, axis=0).astype(np.float32)
     if projection.max() <= 0:
         return [box]
+
+    # A single wide glyph such as m can have three stems joined by two
+    # full strokes. A thin bridge or whitespace between letters still splits.
+    if w < 1.65 * h:
+        stems = projection_runs(projection >= h * 0.7)
+        if len(stems) == 3:
+            gaps = [crop[:, end + 1:start] for (_, end), (start, _) in zip(stems, stems[1:])]
+            if all(np.all(np.count_nonzero(gap[:h // 2], axis=0) >= max(2, 0.08 * h))
+                   and gap.shape[1] >= 4 and not gap[h // 2:, 1:-1].any() for gap in gaps):
+                return [box]
 
     kernel_size = max(3, min(9, int(w * 0.04) | 1))
     kernel = np.ones(kernel_size, dtype=np.float32) / float(kernel_size)
@@ -471,6 +519,9 @@ def should_merge(box1, box2):
     x_overlap_ratio = x_overlap / float(min_w) if min_w > 0 else 0
     y_overlap_ratio = y_overlap / float(min_h) if min_h > 0 else 0
     
+    if is_dot_above_stem(box1, box2) or is_dot_above_stem(box2, box1):
+        return True
+
     # 1. Nested/Containing relationship (one box is inside another)
     # Include some tolerance (3 pixels)
     is_nested = (x1 >= x2 - 3 and x1_max <= x2_max + 3 and y1 >= y2 - 3 and y1_max <= y2_max + 3) or \
@@ -677,8 +728,7 @@ class LocalOCRRecognizer:
                 thresh = 255 - thresh
 
         # 使用形态学闭运算连接断裂的笔画以辅助寻找轮廓
-        kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (2, 2))
-        closed = cv2.morphologyEx(thresh, cv2.MORPH_CLOSE, kernel)
+        closed = close_strokes(thresh)
         
         contours, _ = cv2.findContours(closed, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         

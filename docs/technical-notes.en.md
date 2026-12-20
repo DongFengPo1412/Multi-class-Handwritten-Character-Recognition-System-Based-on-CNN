@@ -26,6 +26,8 @@
 
 Segmentation estimates horizontal bands, then applies 2×2 closing/opening, contour filtering, and iterative merging within each band. In wide boxes, deep valleys in the column projection delimit candidate glyphs. A weaker cut is retained only if its span is still at least 18 pixels wide and 1.18 times the box height. Cursive/vertical layouts are not universally supported; pixel thresholds and square-ROI assumptions remain.
 
+Complementary anchors align contours with the source image. Components that survive opening retain their fine endpoints. A dot can rejoin a narrow stem across bands. Three stems with two continuous upper arches stay together in a compact box.
+
 Density controls dilation/erosion. Crops are resized to a longest side of 20, placed on 28×28, and translated by image moments:
 
 ```math
@@ -97,7 +99,7 @@ These are not current camera metrics. M1 adds random shifts; M2 directly uses da
 
 ## Validation and further work
 
-Nine segmentation cases, seven correction cases and 30 offline tests passed. In a separate CPU check with the released weights, OpenCV SIMPLEX samples of `HELLO` and `HELL0` each yielded five boxes (scale 2.2 or 2.4, thickness 5). Both produced raw `HELL0` and corrected `HELLO`. Check the raw reading when a code resembles a word. These synthetic samples do not measure handwriting accuracy.
+Twelve segmentation cases, seven correction cases and 32 offline tests passed. In a separate CPU check with the released weights, OpenCV SIMPLEX samples of `HELLO` and `HELL0` each yielded five boxes (scale 2.2 or 2.4, thickness 5). Both produced raw `HELL0` and corrected `HELLO`. Check the raw reading when a code resembles a word. These synthetic samples do not measure handwriting accuracy.
 
 Bounding boxes are sorted before merging. Containment is checked in both directions, and a narrow stroke near the line height can survive the relative area filter. On synthetic OpenCV SIMPLEX samples (scale 2.2, thickness 4), `INPUT`, `HIT` and `KIT` produced 5, 3 and 3 boxes. The historical model read the single vertical stroke as `1` in all three samples.
 

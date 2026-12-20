@@ -475,7 +475,6 @@ def main():
     
     # 启动默认摄像头后端
     cap = cv2.VideoCapture(current_cam)
-    box_size = 350
     final_result = ""
     raw_result = ""
     cloud_result = ""
@@ -501,17 +500,74 @@ def main():
     cv2.namedWindow(window_name, cv2.WINDOW_NORMAL)
     cv2.resizeWindow(window_name, 1360, 760)
 
+    key = -1
     while True:
+        # A pending call may already be running. Drop its handle even when
+        # cancellation fails, so it can never publish into a newer view.
+        if key in (ord('b'), ord('c'), ord('q')) and cloud_future is not None:
+            cloud_future.cancel()
+            cloud_future = None
+
+        # ----------------------------------------------------
+        # 按键交互 2：开启/关闭百度手写 OCR
+        # ----------------------------------------------------
+        if key == ord('b'):
+            if cloud_ocr is None:
+                cloud_ocr, cloud_enabled, cloud_state = create_cloud_ocr()
+            else:
+                cloud_enabled = not cloud_enabled
+                cloud_state = "enabled" if cloud_enabled else "disabled"
+                print(f"[Baidu OCR] 百度手写识别已{'开启' if cloud_enabled else '关闭'}")
+            cloud_result = ""
+            cloud_status = cloud_state
+            cloud_confidence = None
+
+        # ----------------------------------------------------
+        # 按键交互 3：动态切换当前摄像头信号源
+        # ----------------------------------------------------
+        elif key == ord('c'):
+            cap.release()
+            cam_list_idx = (cam_list_idx + 1) % len(available_cams)
+            current_cam = available_cams[cam_list_idx]
+            print(f"[Camera] 正在热切换摄像头设备到索引: {current_cam} ...")
+            cap = cv2.VideoCapture(current_cam)
+            final_result = ""
+            raw_result = ""
+            cloud_result = ""
+            cloud_status = ""
+            cloud_confidence = None
+            uncertain_infos = []
+            latest_debug_frame = None
+            if debug_enabled:
+                close_debug_windows()
+
+        # ----------------------------------------------------
+        # 按键交互 4：开启/关闭调试窗口
+        # ----------------------------------------------------
+        elif key == ord('d'):
+            debug_enabled = not debug_enabled
+            print(f"[Debug] 调试窗口已{'开启' if debug_enabled else '关闭'}")
+            if not debug_enabled:
+                close_debug_windows()
+
+        # ----------------------------------------------------
+        # 按键交互 5：退出
+        # ----------------------------------------------------
+        elif key == ord('q'):
+            break
+
         ret, frame = cap.read()
-        if not ret:
+        if not ret or frame is None or not frame.size:
             print("[Warning] 无法读取摄像头帧，请检查摄像头占用或物理连接！")
             # 自动尝试重新打开
-            cap.release()
-            cv2.waitKey(1000)
-            cap = cv2.VideoCapture(current_cam)
+            key = cv2.waitKey(1000) & 0xFF
+            if key not in (ord('q'), ord('c')):
+                cap.release()
+                cap = cv2.VideoCapture(current_cam)
             continue
 
         h_f, w_f, _ = frame.shape
+        box_size = min(350, h_f, w_f)
         x1, y1 = (w_f - box_size) // 2, (h_f - box_size) // 2
         x2, y2 = x1 + box_size, y1 + box_size
 
@@ -593,6 +649,9 @@ def main():
         # 按键交互 1：执行识别与后处理修正
         # ----------------------------------------------------
         if key == ord(' '):
+            if cloud_future is not None:
+                cloud_future.cancel()
+                cloud_future = None
             final_result = ""
             raw_result = ""
             cloud_result = ""
@@ -725,52 +784,6 @@ def main():
                 cloud_status = "unavailable"
             else:
                 cloud_status = "disabled"
-
-        # ----------------------------------------------------
-        # 按键交互 2：开启/关闭百度手写 OCR
-        # ----------------------------------------------------
-        elif key == ord('b'):
-            if cloud_ocr is None:
-                cloud_ocr, cloud_enabled, cloud_state = create_cloud_ocr()
-            else:
-                cloud_enabled = not cloud_enabled
-                cloud_state = "enabled" if cloud_enabled else "disabled"
-                print(f"[Baidu OCR] 百度手写识别已{'开启' if cloud_enabled else '关闭'}")
-            cloud_result = ""
-            cloud_status = cloud_state
-            cloud_confidence = None
-
-        # ----------------------------------------------------
-        # 按键交互 3：动态切换当前摄像头信号源
-        # ----------------------------------------------------
-        elif key == ord('c'):
-            cap.release()
-            cam_list_idx = (cam_list_idx + 1) % len(available_cams)
-            current_cam = available_cams[cam_list_idx]
-            print(f"[Camera] 正在热切换摄像头设备到索引: {current_cam} ...")
-            cap = cv2.VideoCapture(current_cam)
-            final_result = ""
-            raw_result = ""
-            cloud_result = ""
-            cloud_status = ""
-            cloud_confidence = None
-            uncertain_infos = []
-            latest_debug_frame = None
-
-        # ----------------------------------------------------
-        # 按键交互 4：开启/关闭调试窗口
-        # ----------------------------------------------------
-        elif key == ord('d'):
-            debug_enabled = not debug_enabled
-            print(f"[Debug] 调试窗口已{'开启' if debug_enabled else '关闭'}")
-            if not debug_enabled:
-                close_debug_windows()
-
-        # ----------------------------------------------------
-        # 按键交互 5：退出
-        # ----------------------------------------------------
-        elif key == ord('q'):
-            break
 
     cap.release()
     executor.shutdown(wait=False, cancel_futures=True)

@@ -42,7 +42,7 @@ python -m pip install -r requirements.txt
 
 恢复预览、切换摄像头、退出或关闭云参考会取消当前帧尚未发送的上传请求。已发出的请求无法撤回。云端报错省略 URL、凭证及完整响应。
 
-历史入口`camera_detect.py`有不同界面与处理细节，不用它的截图或时序证明主入口所有行为。
+历史入口`camera_detect.py`有不同界面与处理细节，不用它的截图或时序证明主入口所有行为。 该入口使用居中方框，边长不超过 350 像素。相机重连时可按 `c` 切换设备、按 `q` 退出。切换相机或关闭云识别后，旧请求结果不再回写。
 
 <a id="training"></a>
 
@@ -66,7 +66,7 @@ python src/test_new_patterns.py
 python -B -m unittest discover -s tests -v
 ```
 
-两个脚本分别覆盖 5 项分割检查和 7 组构造概率用例。最后一条命令使用合成数据和本地测试样本运行 30 项测试。检查无需相机、发布权重或云凭证，不用于估算识别准确率。
+两个脚本分别覆盖 12 项分割检查和 7 组构造概率用例。最后一条命令使用合成数据和本地测试样本运行 32 项测试。检查无需相机、发布权重或云凭证，不用于估算识别准确率。
 
 | 现象 | 核对 |
 | :--- | :--- |
@@ -76,7 +76,7 @@ python -B -m unittest discover -s tests -v
 | 结果显示很慢 | 单工作线程中的CNN及云请求、80 ms轮询、实际硬件；无固定时延保证。 |
 | 新环境训练报错 | Torch/torchvision版本、scheduler接口、数据下载和Windows多进程。 |
 
-以下命令运行 7 项[可靠性测试](../tests/test_reliability.py)和 6 项[下载器测试](../tests/test_checkpoint_download.py)。下载器使用内存中的模拟响应检查文件大小、哈希值及已有权重的保护逻辑，无需访问 GitHub。
+以下命令包含 10 项[可靠性测试](../tests/test_reliability.py)和 6 项[下载器测试](../tests/test_checkpoint_download.py)。下载器使用内存中的模拟响应检查文件大小、哈希值及已有权重的保护逻辑，无需访问 GitHub。
 
 ```powershell
 python -B -m unittest discover -s tests -v
