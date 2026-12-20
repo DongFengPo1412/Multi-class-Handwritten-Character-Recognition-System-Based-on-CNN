@@ -8,7 +8,53 @@ project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if project_root not in sys.path:
     sys.path.append(project_root)
 
-from src.local_ocr import group_boxes_by_reading_lines, segment_character_boxes, split_wide_box
+from src.local_ocr import (
+    group_boxes_by_reading_lines,
+    merge_bounding_boxes,
+    segment_character_boxes,
+    should_merge,
+    split_wide_box,
+)
+
+
+def test_merge_is_symmetric_for_distant_and_broken_strokes():
+    thin, far = (20, 100, 5, 50), (310, 100, 36, 50)
+    for a, b in ((thin, far), (far, thin)):
+        assert not should_merge(a, b)
+        assert merge_bounding_boxes([a, b], 420) == [thin, far]
+
+    # A broken stem and a detached dot directly above it still belong together.
+    parts = [(20, 100, 5, 5), (20, 111, 5, 39)]
+    for a, b in (parts, parts[::-1]):
+        assert should_merge(a, b)
+        assert merge_bounding_boxes([a, b], 420) == [thin]
+
+
+def test_line_height_protects_thin_letters_but_not_short_noise():
+    letters = [(10, 50, 36, 50), (65, 51, 5, 49), (76, 50, 35, 50)]
+    noise = [(135, 55, 5, 8), (160, 61, 6, 7)]
+    for boxes in (letters + noise, noise + letters[::-1]):
+        assert merge_bounding_boxes(boxes, 420) == letters
+    # A shorter stroke next to the base may still be a detached fragment.
+    assert should_merge((65, 55, 5, 18), letters[2])
+
+
+def test_synthetic_thin_letters_survive_segmentation():
+    for word in ("INPUT", "HIT", "KIT"):
+        binary = np.zeros((420, 420), dtype=np.uint8)
+        cv2.putText(binary, word, (25, 190), cv2.FONT_HERSHEY_SIMPLEX, 2.2, 255, 4)
+        boxes = segment_character_boxes(binary, [], 420)
+        assert len(boxes) == len(word), (word, boxes)
+        assert boxes[word.index("I")][2] <= 6
+
+
+def test_two_pixel_baseline_shift_keeps_distant_letters_separate():
+    for shift in (0, 2):
+        binary = np.zeros((420, 420), dtype=np.uint8)
+        for x, y, letter in ((25, 190 + shift, "I"), (305, 190, "N")):
+            cv2.putText(binary, letter, (x, y), cv2.FONT_HERSHEY_SIMPLEX, 2.2, 255, 4)
+        boxes = segment_character_boxes(binary, [], 420)
+        assert len(boxes) == 2 and boxes[1][0] - boxes[0][0] > 250, boxes
 
 
 def test_wide_connected_box_splitting():
@@ -80,6 +126,10 @@ def test_single_large_contour_is_split_into_lines():
 
 
 if __name__ == "__main__":
+    test_merge_is_symmetric_for_distant_and_broken_strokes()
+    test_line_height_protects_thin_letters_but_not_short_noise()
+    test_synthetic_thin_letters_survive_segmentation()
+    test_two_pixel_baseline_shift_keeps_distant_letters_separate()
     test_wide_connected_box_splitting()
     test_width_estimate_cannot_split_a_closed_glyph_twice()
     test_wide_remainder_still_accepts_a_weaker_second_cut()

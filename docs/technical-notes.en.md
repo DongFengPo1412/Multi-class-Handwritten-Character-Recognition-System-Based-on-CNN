@@ -97,7 +97,9 @@ These are not current camera metrics. M1 adds random shifts; M2 directly uses da
 
 ## Validation and further work
 
-Five segmentation cases, seven correction cases and 30 offline tests passed. In a separate CPU check with the released weights, OpenCV SIMPLEX samples of `HELLO` and `HELL0` each yielded five boxes (scale 2.2 or 2.4, thickness 5). Both produced raw `HELL0` and corrected `HELLO`. Check the raw reading when a code resembles a word. These synthetic samples do not measure handwriting accuracy.
+Nine segmentation cases, seven correction cases and 30 offline tests passed. In a separate CPU check with the released weights, OpenCV SIMPLEX samples of `HELLO` and `HELL0` each yielded five boxes (scale 2.2 or 2.4, thickness 5). Both produced raw `HELL0` and corrected `HELLO`. Check the raw reading when a code resembles a word. These synthetic samples do not measure handwriting accuracy.
+
+Bounding boxes are sorted before merging. Containment is checked in both directions, and a narrow stroke near the line height can survive the relative area filter. On synthetic OpenCV SIMPLEX samples (scale 2.2, thickness 4), `INPUT`, `HIT` and `KIT` produced 5, 3 and 3 boxes. The historical model read the single vertical stroke as `1` in all three samples.
 
 The former `demo2.py` is a multilingual API document, preserved as `baiduocr/baidu_api_examples.md`. Current Python sources pass static parsing.
 

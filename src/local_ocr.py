@@ -480,7 +480,7 @@ def should_merge(box1, box2):
         
     # 2. Vertical alignment (e.g., dot of 'i' or 'j', or vertical parts of broken letters)
     # High horizontal overlap (X overlap ratio > 0.4)
-    if x_overlap_ratio > 0.4 or (x1 >= x2 - 2 and x1_max <= x2_max + 2) or (x2 >= x1 - 2 and x1_max <= x2_max + 2):
+    if x_overlap_ratio > 0.4 or (x1 >= x2 - 2 and x1_max <= x2_max + 2) or (x2 >= x1 - 2 and x2_max <= x1_max + 2):
         combined_h = max(y1_max, y2_max) - min(y1, y2)
         # Check if they are vertically close
         # Combined height should not exceed 2.2 * max_h to avoid merging different text lines
@@ -500,8 +500,8 @@ def should_merge(box1, box2):
         # - Extremely close: gap <= 3 pixels
         if x_gap <= 3:
             return True
-        # - Close, and one of them is very thin/small (likely a broken stroke fragment, not a full character)
-        if x_gap <= 6 and (min_w <= 5 or (min_w * min_h) < 120):
+        # A thin stem as tall as its neighbour can be a separate I or 1.
+        if x_gap <= 6 and min_h < 0.75 * max_h and (min_w <= 5 or min_w * min_h < 120):
             return True
             
     # 4. Diagonal close proximity for tiny fragments
@@ -516,7 +516,7 @@ def merge_bounding_boxes(raw_boxes, box_size, binary_img=None):
         return []
         
     # Iterative merge algorithm
-    current_boxes = list(raw_boxes)
+    current_boxes = sorted(raw_boxes)  # Make iterative grouping independent of contour order.
     while True:
         merged_any = False
         n = len(current_boxes)
@@ -552,15 +552,15 @@ def merge_bounding_boxes(raw_boxes, box_size, binary_img=None):
             break
             
     # Filter and sort
-    areas = [w * h for (x, y, w, h) in current_boxes]
-    median_area = float(np.median(areas)) if areas else 0.0
-    
-    # 动态面积阈值：面积必须大于中位数的 15%（且不低于 36 像素，保留小数点等微小符号）
-    min_area_thresh = max(36.0, median_area * 0.15)
-    
+    # Use the line's full-size contours to keep specks out of the reference area.
+    median_h = float(np.median([h for _, _, _, h in current_boxes]))
+    areas = [w * h for _, _, w, h in current_boxes if h >= 0.75 * median_h]
+    min_area_thresh = 0.15 * float(np.median(areas))
+
     valid_boxes = []
     for (x, y, w, h) in current_boxes:
-        if w >= 4 and h >= 5 and (w * h) >= min_area_thresh:
+        full_height_stem = w <= 0.25 * h and 0.75 * median_h <= h <= 1.25 * median_h
+        if w >= 4 and h >= 5 and w * h >= 36 and (w * h >= min_area_thresh or full_height_stem):
             valid_boxes.append((x, y, w, h))
 
     if binary_img is not None:
