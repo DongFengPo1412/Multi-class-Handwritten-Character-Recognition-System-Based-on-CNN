@@ -30,7 +30,7 @@
 python -m pip install -r requirements.txt
 ```
 
-Tkinter・画面・カメラが必要です。学習・予測にはEMNIST取得用の容量と通信が必要です。依存版は固定されておらず、新TorchのAMP・scheduler、特に`ReduceLROnPlateau(verbose=True)`の互換性を確認してください。
+Tkinter・画面・カメラが必要です。学習・予測にはEMNIST取得用の容量と通信が必要です。依存版は固定されておらず、PyTorch と torchvision の組み合わせ、CUDA の混合精度 API を確認してください。
 
 <a id="operation"></a>
 
@@ -54,7 +54,7 @@ python predict.py
 python ablation_benchmark.py --samples 5000 --device cuda
 ```
 
-提供された入口で、今回は未実行です。学習は重みをバックアップ・上書きし図を生成、predictはデータ取得と図表示、benchmarkはJSONを上書きします。先に重み・結果を保存し、[評価条件](technical-notes.ja.md#evaluation)を確認してください。旧手法を再実行しても偏りは解消しません。`revert_model.py`も主重みをバックアップで上書きするため、標準導入には含めません。
+[CPU 動作テスト](../tests/test_training_smoke.py)では一時ディレクトリと合成データ 1 バッチを用い、学習処理とチェックポイントの入出力を確認します。学習時は重みをバックアップしてから更新し、グラフを生成します。バックアップに失敗した場合は学習を中止します。predictはデータ取得と図表示、benchmarkはJSONを上書きします。先に重み・結果を保存し、[評価条件](technical-notes.ja.md#evaluation)を確認してください。旧手法を再実行しても偏りは解消しません。`revert_model.py`も主重みをバックアップで上書きするため、標準導入には含めません。
 
 <a id="checks"></a>
 
@@ -63,9 +63,10 @@ python ablation_benchmark.py --samples 5000 --device cuda
 ```powershell
 python src/test_segmentation.py
 python src/test_new_patterns.py
+python -B -m unittest discover -s tests -v
 ```
 
-前者は分割3件、後者は構成した確率の7ケースです。カメラ・重み・クラウド情報は不要で、認識精度の試験ではありません。
+最初の 2 本は分割 3 件と人工的な確率分布 7 件を検査します。最後のコマンドは合成データとローカルのテスト用データで 25 件のテストを実行します。カメラ、公開済みの重み、クラウド認証情報は不要です。認識精度の評価には使いません。
 
 | 現象 | 確認 |
 | :--- | :--- |

@@ -30,7 +30,7 @@
 python -m pip install -r requirements.txt
 ```
 
-需要Tkinter图形环境、可用摄像头；训练和预测还需EMNIST下载空间及网络。requirements不固定版本，新版PyTorch的AMP／调度器接口需核对，特别是`ReduceLROnPlateau(verbose=True)`兼容性。
+需要Tkinter图形环境、可用摄像头；训练和预测还需EMNIST下载空间及网络。requirements不固定版本，请核对 PyTorch、torchvision 版本及 CUDA 混合精度接口。
 
 <a id="operation"></a>
 
@@ -54,7 +54,7 @@ python predict.py
 python ablation_benchmark.py --samples 5000 --device cuda
 ```
 
-这些是源码提供的入口，本轮没有执行。训练会备份并覆盖已有权重、生成曲线；predict下载数据并弹图；benchmark覆盖既有JSON。先保留自己的权重与结果，查看[评测问题](technical-notes.zh-CN.md#evaluation)，不能把再次运行旧方法称为解决了偏差。`revert_model.py`会用备份覆盖主权重，也不是默认运行步骤。
+[CPU 流程测试](../tests/test_training_smoke.py)在临时目录使用一个合成批次，仅核对训练流程和检查点读写。训练会先备份已有权重，再写入新权重并生成曲线。备份失败时训练停止。predict下载数据并弹图；benchmark覆盖既有JSON。先保留自己的权重与结果，查看[评测问题](technical-notes.zh-CN.md#evaluation)，不能把再次运行旧方法称为解决了偏差。`revert_model.py`会用备份覆盖主权重，也不是默认运行步骤。
 
 <a id="checks"></a>
 
@@ -63,9 +63,10 @@ python ablation_benchmark.py --samples 5000 --device cuda
 ```powershell
 python src/test_segmentation.py
 python src/test_new_patterns.py
+python -B -m unittest discover -s tests -v
 ```
 
-前者3项分割断言，后者7组构造概率用例；不需要相机、训练权重或云凭证，不是识别准确率评估。
+两个脚本分别覆盖 3 项分割断言和 7 组构造概率用例。最后一条命令使用合成数据和本地测试样本运行 25 项测试。检查无需相机、发布权重或云凭证，不用于估算识别准确率。
 
 | 现象 | 核对 |
 | :--- | :--- |

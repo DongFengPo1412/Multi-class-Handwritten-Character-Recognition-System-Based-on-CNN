@@ -10,7 +10,7 @@ import shutil
 import random
 import numpy as np
 
-
+MAX_EPOCHS = 25
 
 
 def train(seed=42):
@@ -21,13 +21,15 @@ def train(seed=42):
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"[Info] Training device: {device}; seed={seed}")
 
+    os.makedirs("checkpoints", exist_ok=True)
+
     # 1.5 安全备份：如果已有已训练的模型权重，自动备份以防意外覆盖破坏
     if os.path.exists("checkpoints/emnist_model.pth"):
         try:
             shutil.copy("checkpoints/emnist_model.pth", "checkpoints/emnist_model_backup.pth")
             print("  [Backup] 成功备份现有模型权重到 checkpoints/emnist_model_backup.pth")
-        except Exception as e:
-            print(f"  [Backup Warning] 备份原有权重失败: {e}")
+        except OSError as exc:
+            raise RuntimeError("备份原有权重失败，已停止训练。") from exc
 
     # 2. 获取数据加载器 (对应优化的 utils.py，包含 10% 验证集)
     train_loader, val_loader, test_loader = get_dataloaders(batch_size=128, seed=seed)
@@ -64,18 +66,16 @@ def train(seed=42):
     # 4. 优化器与智能调度 (加入权重衰减 L2 正则化)
     optimizer = optim.Adam(model.parameters(), lr=0.001, weight_decay=1e-4)
     # 负反馈调度：如果 3 轮验证集 Loss 不降，则学习率减半
-    scheduler = optim.lr_scheduler.ReduceLROnPlateau(optimizer, 'min', patience=3, factor=0.5, verbose=True)
+    scheduler = optim.lr_scheduler.ReduceLROnPlateau(optimizer, 'min', patience=3, factor=0.5)
 
     # 5. 混合精度加速
     use_cuda = device.type == 'cuda'
     scaler = torch.amp.GradScaler('cuda') if use_cuda else None
 
-    if not os.path.exists('checkpoints'):
-        os.makedirs('checkpoints')
-
     # 6. 训练监控变量与历史记录
-    best_val_acc = 0.0
-    epochs = 25  # 配合数据增强，适当增加轮数
+    # Always checkpoint the first epoch, including a zero-accuracy validation run.
+    best_val_acc = -1.0
+    epochs = MAX_EPOCHS
     early_stop_patience = 7
     no_improve_epochs = 0
     
@@ -85,7 +85,7 @@ def train(seed=42):
     }
 
     print(f"[Train Setup] 任务目标：识别 62 类手写字符 | 场景：0.5mm 签字笔/作业纸")
-    print(f"开始执行 25 轮极限训练...")
+    print(f"开始训练，最多 {epochs} 轮...")
 
     for epoch in range(1, epochs + 1):
         start_time = time.time()
@@ -201,14 +201,13 @@ def train(seed=42):
     # 7. 最终大考：在完全没见过的测试集上评估
     print("\n" + "=" * 30)
     print("[Test] 训练结束，开始最终测试集评估...")
-    model.load_state_dict(torch.load("checkpoints/emnist_model.pth"))
+    model.load_state_dict(torch.load("checkpoints/emnist_model.pth", map_location=device, weights_only=True))
     model.eval()
     test_correct = 0
     
     # 7.5 生成测试集混淆矩阵 (Confusion Matrix)
     try:
         import matplotlib.pyplot as plt
-        import numpy as np
         
         print("[Matrix] 正在收集测试集预测结果，用于生成混淆矩阵...")
         cm = np.zeros((62, 62), dtype=np.int32)

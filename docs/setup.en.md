@@ -30,7 +30,7 @@ Offline checks used Windows/Python 3.10.20, Torch 2.5.1+cu121, torchvision 0.20.
 python -m pip install -r requirements.txt
 ```
 
-Tkinter/display and a camera are needed for the workbench. Training/prediction require EMNIST download space/network. Requirements are unpinned; check AMP/scheduler compatibility, particularly `ReduceLROnPlateau(verbose=True)` on newer Torch.
+Tkinter/display and a camera are needed for the workbench. Training/prediction require EMNIST download space/network. Requirements are unpinned; check the PyTorch and torchvision versions and CUDA AMP support.
 
 <a id="operation"></a>
 
@@ -54,7 +54,7 @@ python predict.py
 python ablation_benchmark.py --samples 5000 --device cuda
 ```
 
-These supplied entries were not run in this audit. Training backs up/overwrites weights and generates plots; predict downloads data and opens plots; benchmark overwrites the JSON. Preserve your own weights/results and read [evaluation limitations](technical-notes.en.md#evaluation). Repeating the same method does not remove its bias. `revert_model.py` overwrites the primary checkpoint from backup and is not a default setup step.
+The [CPU smoke test](../tests/test_training_smoke.py) uses one synthetic batch and a temporary directory. It checks training and checkpoint I/O only. Training backs up the current weights before replacing them and generating plots. If the backup fails, training stops. The prediction script downloads data and opens plots; benchmark overwrites the JSON. Preserve your own weights/results and read [evaluation limitations](technical-notes.en.md#evaluation). Repeating the same method does not remove its bias. `revert_model.py` overwrites the primary checkpoint from backup and is not a default setup step.
 
 <a id="checks"></a>
 
@@ -63,9 +63,10 @@ These supplied entries were not run in this audit. Training backs up/overwrites 
 ```powershell
 python src/test_segmentation.py
 python src/test_new_patterns.py
+python -B -m unittest discover -s tests -v
 ```
 
-The former has three segmentation assertions, the latter seven constructed-probability cases. Neither requires camera, weights, or cloud credentials; neither estimates recognition accuracy.
+The scripts cover 3 segmentation assertions and 7 constructed probability cases. The final command runs 25 tests with synthetic data and local fixtures. These checks require no camera, released weights or cloud credentials. They do not estimate recognition accuracy.
 
 | Symptom | Inspect |
 | :--- | :--- |

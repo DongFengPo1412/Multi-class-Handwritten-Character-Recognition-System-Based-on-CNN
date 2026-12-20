@@ -432,9 +432,10 @@ class OCRDesktopApp:
             self.baidu_client.ensure_ready()
             self.baidu_badge.configure(text="BAIDU READY", bg="#24965b")
         except Exception as exc:
+            self.baidu_client = None
             self.baidu_enabled = False
             self.baidu_badge.configure(text="BAIDU OFFLINE", bg="#7d848d")
-            self.baidu_button.configure(text="Baidu: Off")
+            self.baidu_button.configure(text="Baidu: Unavailable", state="disabled")
             self.baidu_card.set_result("--", str(exc) if isinstance(exc, BaiduOCRUnavailable) else "百度 OCR 初始化失败")
 
     def update_camera(self):
@@ -599,6 +600,8 @@ class OCRDesktopApp:
             self.baidu_card.set_result(baidu.text, detail)
         elif error:
             self.baidu_card.set_result("--", error)
+        elif self.baidu_client is None:
+            self.baidu_card.set_result("不可用", "请检查百度 OCR 凭证和连接后重新启动。")
         else:
             self.baidu_card.set_result("已禁用", "")
 
@@ -633,6 +636,8 @@ class OCRDesktopApp:
         self.add_log("定格已解除，恢复实时相机画面与二值化跟踪。")
 
     def toggle_baidu(self):
+        if self.baidu_client is None:  # The B shortcut also reaches this handler.
+            return
         self.baidu_enabled = not self.baidu_enabled
         if not self.baidu_enabled and self.cloud_cancel is not None:
             self.cloud_cancel.set()

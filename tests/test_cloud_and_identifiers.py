@@ -25,6 +25,26 @@ class CloudTests(unittest.TestCase):
                         BAIDU_OCR_SECRET_KEY="fake-secret"):
             self.client = BaiduOCRClient()
 
+    @patch("desktop_app.BaiduOCRClient")
+    def test_offline_shortcut_cannot_enable_cloud(self, client):
+        for phase in ("credentials", "token"):
+            with self.subTest(phase=phase):
+                client.reset_mock(side_effect=True)
+                failure = BaiduOCRUnavailable("unavailable")
+                if phase == "credentials":
+                    client.side_effect = failure
+                else:
+                    client.return_value.ensure_ready.side_effect = failure
+                app = OCRDesktopApp.__new__(OCRDesktopApp)
+                app.baidu_badge, app.baidu_button, app.baidu_card = Mock(), Mock(), Mock()
+                app.baidu_enabled = True
+                app.initialize_baidu()
+                app.toggle_baidu()
+                self.assertFalse(app.baidu_enabled)
+                self.assertIsNone(app.baidu_client)
+                self.assertEqual(app.baidu_badge.configure.call_args.kwargs["text"], "BAIDU OFFLINE")
+                self.assertEqual(app.baidu_button.configure.call_args.kwargs["state"], "disabled")
+
     def test_cancel_before_local_completion(self):
         for action in ("unfreeze", "switch_camera", "close", "toggle_twice", "unchanged"):
             with self.subTest(action=action), ThreadPoolExecutor(max_workers=1) as worker:
