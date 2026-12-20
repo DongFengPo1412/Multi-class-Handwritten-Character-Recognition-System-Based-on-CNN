@@ -24,7 +24,7 @@
 
 `recognize` uses mean border brightness 127 to select the background path. Light-background Gaussian kernels are about 8% of the maximum dimension, forced odd; CLAHE is 2.0/8×8, and adaptive windows are about 1.5%, at least 3, with constant 4. Dark backgrounds use median/Gaussian filtering and Otsu without division. Live preview still uses a fixed 51 kernel and different thresholds; it is not the exact inference input.
 
-Segmentation estimates horizontal bands, then applies 2×2 closing/opening, contour filtering, and iterative merging within each band. Wide boxes can be split into multiple projection-based crops, not simply two equal halves. Cursive/vertical layouts are not universally supported; pixel thresholds and square-ROI assumptions remain.
+Segmentation estimates horizontal bands, then applies 2×2 closing/opening, contour filtering, and iterative merging within each band. In wide boxes, deep valleys in the column projection delimit candidate glyphs. A weaker cut is retained only if its span is still at least 18 pixels wide and 1.18 times the box height. Cursive/vertical layouts are not universally supported; pixel thresholds and square-ROI assumptions remain.
 
 Density controls dilation/erosion. Crops are resized to a longest side of 20, placed on 28×28, and translated by image moments:
 
@@ -66,7 +66,7 @@ Scoring now iterates over `pruned_candidates`, not the full candidate list. No O
 
 Length/count rules select 18-character ID-like, 11-character phone-like, plate-like, alphabetic, or numeric masks. They do not validate checksums, real phone numbers, or Chinese province characters. A wrongly inferred format can overconstrain output.
 
-Digit-only strings bypass masks and geometry corrections. For phone, ID, plate and numeric masks, a change beyond letter case is rejected for the whole string if the original character scores ≥ 0.90 or the proposed character scores < 0.10 before masking (both cases combined for a proposed letter). Mixed strings classified as alphabetic must pass the same check and match a lexicon candidate. The workbench logs changed positions.
+Digit-only strings bypass masks and geometry corrections. For phone, ID, plate and numeric masks, a change beyond letter case is rejected for the whole string if the original character scores ≥ 0.90 or the proposed character scores < 0.10 before masking (both cases combined for a proposed letter). Mixed strings classified as alphabetic must pass the same check and match a lexicon candidate. The same probability checks also apply to mixed strings classified as `neutral`. Without a lexicon match, the only digit–letter swap allowed in this case is `0` to `O/o`, which requires a width-to-height ratio of at least 0.77 and combined letter probability of at least 0.25. These are heuristic thresholds. The workbench logs changed positions.
 
 GUI 30 ms is an additional callback delay, and results are polled every 80 ms; neither guarantees 30 FPS or 22.6 ms. One worker executes local then cloud processing, so the optional request delays joint display. Missing or incompatible weights abort initialization with an error, shown by the desktop entry as a dialog; inference never falls back to randomly initialized weights.
 
@@ -97,7 +97,7 @@ These are not current camera metrics. M1 adds random shifts; M2 directly uses da
 
 ## Validation and further work
 
-Three segmentation assertions and seven correction cases passed this audit without camera, cloud, or real-model evaluation. Source tracing establishes algorithms/configuration/GUI paths; ignored local weights do not mean models ship with Git clones.
+Five segmentation cases, seven correction cases and 29 offline tests passed. In a separate CPU check with the released weights, OpenCV SIMPLEX samples of `HELLO` and `HELL0` each yielded five boxes (scale 2.2 or 2.4, thickness 5). Both produced raw `HELL0` and corrected `HELLO`. Check the raw reading when a code resembles a word. These synthetic samples do not measure handwriting accuracy.
 
 The former `demo2.py` is a multilingual API document, preserved as `baiduocr/baidu_api_examples.md`. Current Python sources pass static parsing.
 

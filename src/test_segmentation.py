@@ -8,7 +8,7 @@ project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if project_root not in sys.path:
     sys.path.append(project_root)
 
-from src.local_ocr import group_boxes_by_reading_lines, segment_character_boxes
+from src.local_ocr import group_boxes_by_reading_lines, segment_character_boxes, split_wide_box
 
 
 def test_wide_connected_box_splitting():
@@ -23,6 +23,30 @@ def test_wide_connected_box_splitting():
 
     assert len(boxes) == 5, f"expected 5 split boxes, got {len(boxes)}: {boxes}"
     assert boxes == sorted(boxes, key=lambda b: b[0])
+
+
+def test_width_estimate_cannot_split_a_closed_glyph_twice():
+    # A wide box suggests three characters, but the L and the oval have
+    # only one low-ink boundary. The second cut would cross both strokes.
+    binary = np.zeros((52, 73), dtype=np.uint8)
+    binary[:, :6] = 255
+    binary[-6:, :32] = 255
+    cv2.ellipse(binary, (53, 26), (15, 22), 0, 0, 360, 255, 6)
+    binary[44, 29:46] = 255
+    parts = split_wide_box(binary, (0, 0, 73, 52))
+    assert len(parts) == 2, parts
+    assert parts[1][0] <= 35 and parts[1][0] + parts[1][2] >= 71, parts
+
+
+def test_wide_remainder_still_accepts_a_weaker_second_cut():
+    binary = np.zeros((48, 92), dtype=np.uint8)
+    binary[:, :26] = 255
+    binary[:, 31:61] = 255
+    binary[:, 68:] = 255
+    binary[20, :] = 255
+    binary[15:27, 61:68] = 255
+    parts = split_wide_box(binary, (0, 0, 92, 48))
+    assert len(parts) == 3, parts
 
 
 def test_multiline_reading_order():
@@ -57,6 +81,8 @@ def test_single_large_contour_is_split_into_lines():
 
 if __name__ == "__main__":
     test_wide_connected_box_splitting()
+    test_width_estimate_cannot_split_a_closed_glyph_twice()
+    test_wide_remainder_still_accepts_a_weaker_second_cut()
     test_multiline_reading_order()
     test_single_large_contour_is_split_into_lines()
     print("[+] segmentation tests passed")

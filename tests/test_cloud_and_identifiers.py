@@ -154,6 +154,45 @@ class IdentifierTests(unittest.TestCase):
                 raw, decoded, _ = decoder.decode_sequence(list(probs), [.6]*len(text), [1.]*len(text))
                 self.assertEqual((raw, decoded), (text, text))
 
+    def test_neutral_geometry_alone_must_not_swap_digits_and_letters(self):
+        decoder = HandwrittenCorrector()
+        for text in ("A0", "T10", "AB10", "L0", "A1", "3O"):
+            source = text[-1]
+            target = {"0": "O", "1": "I", "O": "0"}[source]
+            aspect = .35 if source == "O" else .6
+            for confidence in (.95, .56):
+                with self.subTest(text=text, confidence=confidence):
+                    probs = torch.zeros((len(text), 62))
+                    for p, ch in zip(probs, text):
+                        p[char_to_idx[ch]] = 1.
+                    probs[-1, char_to_idx[source]] = confidence
+                    probs[-1, char_to_idx[target]] = 1. - confidence
+                    raw, decoded, _ = decoder.decode_sequence(list(probs), [aspect]*len(text), [1.]*len(text))
+                    self.assertEqual((raw, decoded), (text, text))
+
+    def test_neutral_round_letter_needs_shape_and_original_support(self):
+        decoder = HandwrittenCorrector()
+        for width, support, expected in ((.82, .30, "AO"), (.72, .30, "A0"), (.82, .18, "A0")):
+            with self.subTest(width=width, support=support):
+                probs = torch.zeros((2, 62))
+                probs[0, char_to_idx["A"]] = 1.
+                probs[1, char_to_idx["0"]] = 1. - support
+                probs[1, char_to_idx["O"]] = support
+                raw, decoded, _ = decoder.decode_sequence(list(probs), [.6, width], [1., 1.])
+                self.assertEqual((raw, decoded), ("A0", expected))
+
+    def test_neutral_word_requires_original_evidence_before_folding_digits(self):
+        decoder = HandwrittenCorrector()
+        for support, expected in ((0., "he110"), (.05, "he110"), (.2, "hello")):
+            with self.subTest(support=support):
+                probs = torch.zeros((5, 62))
+                for p, source, target in zip(probs, "he110", "hello"):
+                    p[char_to_idx[source]] = 1. - support
+                    p[char_to_idx[target]] += support
+                raw, decoded, _ = decoder.decode_sequence(
+                    list(probs), [.6, .6, .3, .3, .6], [1., .7, 1., 1., .7])
+                self.assertEqual((raw, decoded), ("he110", expected))
+
     def test_mixed_word_needs_lexicon_and_original_probability_support(self):
         decoder = HandwrittenCorrector()
         for text, letter, support, expected in (("HELL0", "O", .25, "HELLO"),

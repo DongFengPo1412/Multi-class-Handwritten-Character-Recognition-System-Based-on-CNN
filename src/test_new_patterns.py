@@ -105,10 +105,10 @@ def test_patterns():
             "expected_pattern": "alpha",
             "expected_decoded": "hello"
         },
-        # 7. Alphabetical Word with stronger digit confusions: "he110" -> "hello"
+        # 7. Neutral mix with evidence for each lexicon substitution: "he110" -> "hello"
         {
             "chars": [
-                {'h': 0.9}, {'e': 0.9}, {'1': 0.95}, {'1': 0.95}, {'0': 0.95}
+                {'h': 0.9}, {'e': 0.9}, {'1': 0.8, 'l': 0.2}, {'1': 0.8, 'l': 0.2}, {'0': 0.8, 'o': 0.2}
             ],
             "ars": [0.6, 0.6, 0.3, 0.3, 0.6],
             "rhs": [1.0, 0.7, 1.0, 1.0, 0.7],

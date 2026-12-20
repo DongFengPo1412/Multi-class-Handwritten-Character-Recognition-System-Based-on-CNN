@@ -497,8 +497,8 @@ class HandwrittenCorrector:
 
         # A majority of letters alone does not justify deleting digits from a
         # model number. Require a matching word before accepting this mask.
-        mixed_alpha = pattern == "alpha" and any(ch.isdigit() for ch in raw_str)
-        if mixed_alpha and alpha_decoded is None:
+        mixed = pattern in ("alpha", "neutral") and any(ch.isdigit() for ch in raw_str)
+        if pattern == "alpha" and mixed and alpha_decoded is None:
             return raw_str, raw_str, "neutral"
 
         if alpha_decoded is not None:
@@ -511,15 +511,24 @@ class HandwrittenCorrector:
         else:
             # Other structured patterns or high confidence alpha, or neutral: do argmax on adjusted
             decoded_chars = []
-            for p in adjusted_probs:
-                idx = torch.argmax(p).item()
-                decoded_chars.append(label_map[idx])
+            for i, p in enumerate(adjusted_probs):
+                source = raw_str[i]
+                candidate = label_map[torch.argmax(p).item()]
+                if pattern == "neutral" and candidate.isdigit() != source.isdigit():
+                    # Without a word or format match, require both a round
+                    # glyph and independent O/o evidence to reinterpret zero.
+                    round_o = (source == "0" and candidate.lower() == "o"
+                               and aspect_ratios[i] >= .77
+                               and probs[i][char_to_idx["O"]] + probs[i][char_to_idx["o"]] >= .25)
+                    if not round_o:
+                        candidate = source
+                decoded_chars.append(candidate)
             decoded_str = "".join(decoded_chars)
             conf = 1.0
             
         # A guessed format cannot overrule a strong reading or create an
         # unsupported substitute by renormalizing a nearly empty mask.
-        if (pattern in structured_patterns or mixed_alpha) and raw_str != decoded_str:
+        if (pattern in structured_patterns or mixed) and raw_str != decoded_str:
             for source, target, p in zip(raw_str, decoded_str, probs):
                 if source.lower() == target.lower():
                     continue

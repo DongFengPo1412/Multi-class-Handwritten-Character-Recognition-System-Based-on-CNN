@@ -349,8 +349,8 @@ def split_wide_box(binary_img, box):
     if w <= 0 or h <= 0:
         return []
 
-    aspect = w / float(h)
-    if aspect < 1.18 or w < 18:
+    min_split_width = max(18, 1.18 * h)
+    if w < min_split_width:
         return [box]
 
     target_char_w = max(9.0, h * 0.56)
@@ -416,6 +416,17 @@ def split_wide_box(binary_img, box):
 
     if not cuts:
         return [box]
+
+    # Width can overestimate the count. If a deep valley separates glyphs,
+    # do not add weaker cuts inside a closed shape (e.g. the O in joined LO).
+    # Retain weaker cuts only in spans still wide enough for multiple glyphs.
+    deep_cuts = [cut for cut in cuts if smooth[cut] <= low_threshold]
+    if deep_cuts:
+        boundaries = [0] + deep_cuts + [w]
+        cuts = [cut for cut in cuts if cut in deep_cuts or any(
+            left < cut < right and right - left >= min_split_width
+            for left, right in zip(boundaries, boundaries[1:])
+        )]
 
     parts = []
     edges = [0] + cuts + [w]
