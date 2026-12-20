@@ -66,7 +66,7 @@ Scoring now iterates over `pruned_candidates`, not the full candidate list. No O
 
 Length/count rules select 18-character ID-like, 11-character phone-like, plate-like, alphabetic, or numeric masks. They do not validate checksums, real phone numbers, or Chinese province characters. A wrongly inferred format can overconstrain output.
 
-Digit-only strings bypass masks and geometry corrections. For phone, ID, plate and numeric masks, a change beyond letter case is rejected for the whole string if the original character scores ≥ 0.90 or the proposed character scores < 0.10 before masking (both cases combined for a proposed letter). Mixed strings classified as alphabetic must pass the same check and match a lexicon candidate. The same probability checks also apply to mixed strings classified as `neutral`. Without a lexicon match, the only digit–letter swap allowed in this case is `0` to `O/o`, which requires a width-to-height ratio of at least 0.77 and combined letter probability of at least 0.25. These are heuristic thresholds. The workbench logs changed positions.
+Digit-only strings bypass masks and geometry corrections. For all candidates, including alphabetic words from the lexicon, a change beyond letter case is rejected for the whole string if the original character scores ≥ 0.90 or the proposed character scores < 0.10 before masking (both cases combined for a proposed letter). Mixed strings classified as alphabetic must pass the same check and match a lexicon candidate. The same probability checks also apply to mixed strings classified as `neutral`. Without a lexicon match, the only digit–letter swap allowed in this case is `0` to `O/o`, which requires a width-to-height ratio of at least 0.77 and combined letter probability of at least 0.25. These are heuristic thresholds. The workbench logs changed positions.
 
 GUI 30 ms is an additional callback delay, and results are polled every 80 ms; neither guarantees 30 FPS or 22.6 ms. One worker executes local then cloud processing, so the optional request delays joint display. Missing or incompatible weights abort initialization with an error, shown by the desktop entry as a dialog; inference never falls back to randomly initialized weights.
 
@@ -97,7 +97,7 @@ These are not current camera metrics. M1 adds random shifts; M2 directly uses da
 
 ## Validation and further work
 
-Five segmentation cases, seven correction cases and 29 offline tests passed. In a separate CPU check with the released weights, OpenCV SIMPLEX samples of `HELLO` and `HELL0` each yielded five boxes (scale 2.2 or 2.4, thickness 5). Both produced raw `HELL0` and corrected `HELLO`. Check the raw reading when a code resembles a word. These synthetic samples do not measure handwriting accuracy.
+Five segmentation cases, seven correction cases and 30 offline tests passed. In a separate CPU check with the released weights, OpenCV SIMPLEX samples of `HELLO` and `HELL0` each yielded five boxes (scale 2.2 or 2.4, thickness 5). Both produced raw `HELL0` and corrected `HELLO`. Check the raw reading when a code resembles a word. These synthetic samples do not measure handwriting accuracy.
 
 The former `demo2.py` is a multilingual API document, preserved as `baiduocr/baidu_api_examples.md`. Current Python sources pass static parsing.
 
