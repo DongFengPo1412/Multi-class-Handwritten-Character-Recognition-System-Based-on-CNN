@@ -638,6 +638,29 @@ def segment_character_boxes(binary_img, raw_boxes, box_size):
 
 
 
+def binarize_roi(roi: np.ndarray) -> np.ndarray:
+    """Return white strokes on black for both live preview and recognition."""
+    gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
+    border = np.concatenate([gray[0, :], gray[-1, :], gray[:, 0], gray[:, -1]])
+    if np.mean(border) < 127:
+        # On a dark board, background division would amplify the background.
+        blur = cv2.GaussianBlur(cv2.medianBlur(gray, 3), (3, 3), 0)
+        return cv2.threshold(blur, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)[1]
+
+    # Scale the illumination estimate and threshold window with the ROI.
+    side = max(gray.shape)
+    kernel = int(side * 0.08) | 1
+    bg = cv2.GaussianBlur(gray, (kernel, kernel), 0)
+    gray_no_shadow = cv2.divide(gray, bg, scale=255)
+    enhanced = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8)).apply(gray_no_shadow)
+    blur = cv2.GaussianBlur(cv2.medianBlur(enhanced, 3), (3, 3), 0)
+    block_size = max(3, int(side * 0.015) | 1)
+    thresh = cv2.adaptiveThreshold(blur, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
+                                   cv2.THRESH_BINARY, block_size, 4)
+    border = np.concatenate([thresh[0, :], thresh[-1, :], thresh[:, 0], thresh[:, -1]])
+    return 255 - thresh if np.mean(border) > 127 else thresh
+
+
 class LocalOCRResult:
     def __init__(self, raw_text: str, character_count: int, line_count: int, corrected_text: str, contexts: list[str], threshold: np.ndarray, uncertain: list[str], boxes: list = None):
         self.raw_text = raw_text
@@ -684,48 +707,7 @@ class LocalOCRRecognizer:
 
     def recognize(self, roi: np.ndarray) -> LocalOCRResult:
         box_size = roi.shape[0]
-        gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
-        
-        # 检测原始图像边缘亮度，判断是否为暗背景（如黑板、墨绿色板）
-        # 使用灰度中值127作为分界：< 127 为暗背景，>= 127 为亮背景（白纸等）
-        h_g, w_g = gray.shape
-        border_gray = np.concatenate([
-            gray[0, :], gray[-1, :], gray[:, 0], gray[:, -1]
-        ])
-        is_dark_background = np.mean(border_gray) < 127  # 暗背景（黑板/墨绿板/深色背景）
-
-        clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
-        if is_dark_background:
-            # 暗背景场景（黑板/墨绿板 + 白粉笔）处理流程：
-            # - 跳过 divide 阴影去除（该算法会把暗背景错误放大）
-            # - 使用 Otsu 全局阈值：暗背景(低灰度) vs 亮字符(高灰度) 构成清晰双峰分布
-            # - Otsu 输出：背景=黑色(0)，字符=白色(255)，与 EMNIST 格式一致，无需极性检测
-            blur = cv2.GaussianBlur(cv2.medianBlur(gray, 3), (3, 3), 0)
-            _, thresh = cv2.threshold(blur, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
-        else:
-            # 亮背景场景（白纸/浅色背景 + 深色墨水）处理流程：
-            # - 使用背景光差分算法去除不均匀光照阴影
-            # - 使用自适应阈值处理局部光照差异
-            # - 极性检测：如果边缘像素偏白（说明是白纸背景），则反色使字符变白、背景变黑
-            h_img, w_img = gray.shape
-            # 自适应高斯去阴影核大小（约为最大边的 8%）
-            k_size = int(max(h_img, w_img) * 0.08) | 1
-            bg = cv2.GaussianBlur(gray, (k_size, k_size), 0)
-            gray_no_shadow = cv2.divide(gray, bg, scale=255)
-            enhanced = clahe.apply(gray_no_shadow)
-            blur = cv2.GaussianBlur(cv2.medianBlur(enhanced, 3), (3, 3), 0)
-            
-            # 自适应二值化窗口大小（约为最大边的 1.5%，且不小于 3）
-            block_size = int(max(h_img, w_img) * 0.015) | 1
-            if block_size < 3:
-                block_size = 3
-            thresh = cv2.adaptiveThreshold(blur, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
-                                           cv2.THRESH_BINARY, block_size, 4)
-            border_pixels = np.concatenate([
-                thresh[0, :], thresh[-1, :], thresh[:, 0], thresh[:, -1]
-            ])
-            if np.mean(border_pixels) > 127:
-                thresh = 255 - thresh
+        thresh = binarize_roi(roi)
 
         # 使用形态学闭运算连接断裂的笔画以辅助寻找轮廓
         closed = close_strokes(thresh)

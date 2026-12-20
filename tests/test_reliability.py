@@ -89,6 +89,34 @@ class SequenceAndFrameTests(unittest.TestCase):
                  (215, 137, 15, 52), (261, 137, 15, 52)]
         self.assertEqual(split_line_into_words(boxes, False), [boxes[:3], boxes[3:]])
 
+    def test_live_preview_matches_recognition_on_light_and_dark_backgrounds(self):
+        import cv2
+        import numpy as np
+        from unittest.mock import Mock
+        from desktop_app import OCRDesktopApp
+
+        app = OCRDesktopApp.__new__(OCRDesktopApp)
+        app.root, app.capture, app.video_label = Mock(), Mock(), Mock()
+        app.video_label.winfo_width.return_value = 700
+        app.video_label.winfo_height.return_value = 700
+        app.render_preview = Mock()
+        app.frozen = False
+        recognizer = LocalOCRRecognizer.__new__(LocalOCRRecognizer)
+        for background, ink in [(50, 240), (240, 50)]:
+            with self.subTest(background=background):
+                frame = np.full((700, 700, 3), background, dtype=np.uint8)
+                cv2.putText(frame, "ABC", (185, 320), cv2.FONT_HERSHEY_SIMPLEX,
+                            2.2, (ink,) * 3, 2, cv2.LINE_AA)
+                app.capture.read.return_value = (True, frame)
+                with patch("desktop_app.cv_to_photo"):
+                    app.update_camera()
+                # Capture the actual recognition mask without requiring weights.
+                with patch("src.local_ocr.segment_character_boxes", return_value=[]):
+                    result = recognizer.recognize(app.current_roi)
+                self.assertGreater(np.count_nonzero(result.threshold), 0)
+                self.assertEqual(result.threshold[0, 0], 0)
+                np.testing.assert_array_equal(app.preview_source, 255 - result.threshold)
+
     def test_resuming_drops_late_results(self):
         from concurrent.futures import Future
         from unittest.mock import Mock
