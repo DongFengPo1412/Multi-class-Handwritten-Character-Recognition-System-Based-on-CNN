@@ -208,6 +208,26 @@ class IdentifierTests(unittest.TestCase):
                 raw, decoded, _ = decoder.decode_sequence(list(probs), [.6]*len(text), [1.]*len(text))
                 self.assertEqual((raw, decoded), (text, expected))
 
+    def test_letter_only_correction_requires_original_support(self):
+        decoder = HandwrittenCorrector()
+        for source, upper, lower, expected in (
+            (.972, .0002, 0., "ETHER"),
+            (.90, .10, 0., "ETHER"),
+            (.83, .05, .01, "ETHER"),
+            (.80, .055, .065, "OTHER"),
+            (.70, .18, .05, "OTHER"),
+        ):
+            with self.subTest(source=source, upper=upper, lower=lower):
+                probs = torch.zeros((5, 62))
+                for p, ch in zip(probs, "ETHER"):
+                    p[char_to_idx[ch]] = 1.
+                probs[0, char_to_idx["E"]] = source
+                probs[0, char_to_idx["O"]] = upper
+                probs[0, char_to_idx["o"]] = lower
+                probs[0, char_to_idx["X"]] = max(0., 1. - source - upper - lower)
+                raw, decoded, _ = decoder.decode_sequence(list(probs), [.6]*5, [1.]*5)
+                self.assertEqual((raw, decoded), ("ETHER", expected))
+
     def test_nearly_empty_mask_cannot_invent_a_letter(self):
         decoder = HandwrittenCorrector()
         probs = torch.zeros((7, 62))

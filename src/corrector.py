@@ -526,9 +526,9 @@ class HandwrittenCorrector:
             decoded_str = "".join(decoded_chars)
             conf = 1.0
             
-        # A guessed format cannot overrule a strong reading or create an
-        # unsupported substitute by renormalizing a nearly empty mask.
-        if (pattern in structured_patterns or mixed) and raw_str != decoded_str:
+        # Check every substitution against the original distribution, including
+        # words proposed by either lexicon pass. Case alone is not a new glyph.
+        if raw_str != decoded_str:
             for source, target, p in zip(raw_str, decoded_str, probs):
                 if source.lower() == target.lower():
                     continue
