@@ -76,6 +76,8 @@ GUI 30 ms is an additional callback delay, and results are polled every 80 ms; n
 
 ## Historical results and limitations
 
+Current output separates the EMNIST test prefix (M1–M3) from 50 synthetic sequences with 304 characters (M1–M5). M2 uses the standard dataset transform. All stages use the same strings and report case-sensitive character scores and both sequence matching rules. The JSON also separates 40 words and 10 digit strings. Geometry is derived from labels, so these scores do not measure camera accuracy or isolated module gains.
+
 The [archived JSON](../checkpoints/ablation_benchmark_results.json) records CUDA, 5000 glyphs, and 50 synthetic sequences on 2026-09-14:
 
 | Stage | Recorded character % | Recorded sequence % |
@@ -99,7 +101,7 @@ These are not current camera metrics. M1 adds random shifts; M2 directly uses da
 
 ## Validation and further work
 
-Twelve segmentation cases, seven correction cases and 33 offline tests passed. In a separate CPU check with the released weights, OpenCV SIMPLEX samples of `HELLO` and `HELL0` each yielded five boxes (scale 2.2 or 2.4, thickness 5). Both produced raw `HELL0` and corrected `HELLO`. Check the raw reading when a code resembles a word. These synthetic samples do not measure handwriting accuracy.
+Twelve segmentation cases, seven correction cases and 38 offline tests passed. In a separate CPU check with the released weights, OpenCV SIMPLEX samples of `HELLO` and `HELL0` each yielded five boxes (scale 2.2 or 2.4, thickness 5). Both produced raw `HELL0` and corrected `HELLO`. Check the raw reading when a code resembles a word. These synthetic samples do not measure handwriting accuracy.
 
 Bounding boxes are sorted before merging. Containment is checked in both directions, and a narrow stroke near the line height can survive the relative area filter. On synthetic OpenCV SIMPLEX samples (scale 2.2, thickness 4), `INPUT`, `HIT` and `KIT` produced 5, 3 and 3 boxes. The historical model read the single vertical stroke as `1` in all three samples.
 

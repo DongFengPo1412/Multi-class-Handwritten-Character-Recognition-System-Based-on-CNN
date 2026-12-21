@@ -54,7 +54,9 @@ python predict.py
 python ablation_benchmark.py --samples 5000 --device cuda
 ```
 
-[CPU 流程测试](../tests/test_training_smoke.py)在临时目录使用一个合成批次，仅核对训练流程和检查点读写。训练会先备份已有权重，再写入新权重并生成曲线。备份失败时训练停止。predict下载数据并弹图；benchmark覆盖既有JSON。先保留自己的权重与结果，查看[评测问题](technical-notes.zh-CN.md#evaluation)，不能把再次运行旧方法称为解决了偏差。`revert_model.py`会用备份覆盖主权重，也不是默认运行步骤。
+[CPU 流程测试](../tests/test_training_smoke.py)在临时目录使用一个合成批次，仅核对训练流程和检查点读写。训练会先备份已有权重，再写入新权重并生成曲线。备份失败时训练停止。predict下载数据并弹图。先保留自己的权重与结果，查看[评测问题](technical-notes.zh-CN.md#evaluation)，不能把再次运行旧方法称为解决了偏差。`revert_model.py`会用备份覆盖主权重，也不是默认运行步骤。
+
+`--samples` 须为正整数。若样本缺少合成词表所需的字符，脚本列出缺失类别并仅保存单字结果。每次运行更新 `checkpoints/ablation_benchmark_latest.json`，保留历史 JSON。
 
 <a id="checks"></a>
 
@@ -66,7 +68,7 @@ python src/test_new_patterns.py
 python -B -m unittest discover -s tests -v
 ```
 
-两个脚本分别覆盖 12 项分割检查和 7 组构造概率用例。最后一条命令使用合成数据和本地测试样本运行 33 项测试。检查无需相机、发布权重或云凭证，不用于估算识别准确率。
+两个脚本分别覆盖 12 项分割检查和 7 组构造概率用例。最后一条命令使用合成数据和本地测试样本运行 38 项测试。检查无需相机、发布权重或云凭证，不用于估算识别准确率。
 
 | 现象 | 核对 |
 | :--- | :--- |

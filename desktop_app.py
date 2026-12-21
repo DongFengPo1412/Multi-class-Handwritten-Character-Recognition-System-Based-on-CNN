@@ -109,6 +109,8 @@ class OCRDesktopApp:
         self.baidu_client = None
         self.baidu_enabled = True
         self.frozen = False
+        self.closed = False
+        self.camera_unavailable = False
         self.executor = ThreadPoolExecutor(max_workers=1)
         self.pending = None
         self.cloud_cancel = None
@@ -439,9 +441,18 @@ class OCRDesktopApp:
             self.baidu_card.set_result("--", str(exc) if isinstance(exc, BaiduOCRUnavailable) else "百度 OCR 初始化失败")
 
     def update_camera(self):
+        if self.closed:
+            return
         if not self.frozen:
-            ok, frame = self.capture.read()
-            if ok:
+            try:
+                ok, frame = self.capture.read()
+            except (cv2.error, OSError, RuntimeError):
+                ok, frame = False, None
+            if (ok and isinstance(frame, np.ndarray) and frame.ndim == 3
+                    and frame.shape[2] == 3 and min(frame.shape[:2]) >= 2):
+                if self.camera_unavailable:
+                    self.status_badge.configure(text="LIVE", bg=COLORS["green"])
+                    self.camera_unavailable = False
                 self.current_frame = frame
                 height, width = frame.shape[:2]
                 size = min(420, int(min(height, width) * 0.62))
@@ -471,12 +482,17 @@ class OCRDesktopApp:
                 self.render_preview()
 
             else:
-                warning_msg = "[Warning] Failed to read frame from camera. Check camera connection or index."
-                print(warning_msg)
-                self.current_frame = self.current_roi = None
-                self.notice.configure(text=warning_msg)
-                
-        self.root.after(30, self.update_camera)
+                # A delayed preview redraw and Space must both lose the previous frame.
+                self.current_frame = self.current_roi = self.preview_source = None
+                if not self.camera_unavailable:
+                    self.camera_unavailable = True
+                    self.video_label.configure(image="")
+                    self.preview_label.configure(image="")
+                    self.video_photo = self.preview_photo = None
+                    self.status_badge.configure(text="NO FRAME", bg=COLORS["orange"])
+
+        if not self.closed:
+            self.root.after(30, self.update_camera)
 
     def start_recognition(self):
         if self.frozen:
@@ -641,6 +657,7 @@ class OCRDesktopApp:
         self.camera_badge.configure(text=f"CAM {index}")
 
     def close(self):
+        self.closed = True
         self.cancel_frame()
         self.capture.release()
         self.executor.shutdown(wait=False, cancel_futures=True)

@@ -100,7 +100,7 @@ class SequenceAndFrameTests(unittest.TestCase):
         app.video_label.winfo_width.return_value = 700
         app.video_label.winfo_height.return_value = 700
         app.render_preview = Mock()
-        app.frozen = False
+        app.closed = app.camera_unavailable = app.frozen = False
         recognizer = LocalOCRRecognizer.__new__(LocalOCRRecognizer)
         for background, ink in [(50, 240), (240, 50)]:
             with self.subTest(background=background):
@@ -116,6 +116,47 @@ class SequenceAndFrameTests(unittest.TestCase):
                 self.assertGreater(np.count_nonzero(result.threshold), 0)
                 self.assertEqual(result.threshold[0, 0], 0)
                 np.testing.assert_array_equal(app.preview_source, 255 - result.threshold)
+
+    def test_lost_camera_drops_old_frame_and_resumes_with_fresh_pixels(self):
+        import cv2
+        import numpy as np
+        from unittest.mock import Mock
+        from desktop_app import OCRDesktopApp
+
+        for failure in (cv2.error("device lost"), OSError("read failed"), (False, None),
+                        (True, None), (True, np.empty((0, 0, 3), np.uint8))):
+            with self.subTest(failure=type(failure).__name__):
+                app = OCRDesktopApp.__new__(OCRDesktopApp)
+                app.closed = app.camera_unavailable = app.frozen = app.baidu_enabled = False
+                app.pending = None
+                for name in ("root", "capture", "video_label", "preview_label", "status_badge",
+                             "executor", "recognize_button", "add_log"):
+                    setattr(app, name, Mock())
+                for label in (app.video_label, app.preview_label):
+                    label.winfo_width.return_value = label.winfo_height.return_value = 100
+                first = np.zeros((100, 100, 3), np.uint8)
+                new = np.full_like(first, 95)
+                app.capture.read.side_effect = [(True, first), failure, (True, new)]
+                with patch("desktop_app.cv_to_photo"), patch("desktop_app.cv_to_preview_photo"):
+                    app.update_camera()
+                    app.update_camera()
+                    app.render_preview()
+                    app.start_recognition()
+                    app.executor.submit.assert_not_called()
+                    self.assertIsNone(app.current_frame)
+                    self.assertIsNone(app.current_roi)
+                    self.assertIsNone(app.preview_source)
+                    app.video_label.configure.assert_called_with(image="")
+                    app.preview_label.configure.assert_called_with(image="")
+                    self.assertEqual(app.root.after.call_count, 2)
+                    app.update_camera()
+                    self.assertFalse(app.camera_unavailable)
+                    app.start_recognition()
+                    app.executor.submit.assert_called_once()
+                    np.testing.assert_array_equal(app.executor.submit.call_args.args[1], new[19:81, 19:81])
+                    app.close()
+                    app.update_camera()
+                    self.assertEqual(app.root.after.call_count, 3)
 
     def test_resuming_drops_late_results(self):
         from concurrent.futures import Future

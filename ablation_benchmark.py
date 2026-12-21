@@ -1,12 +1,9 @@
 """
 Ablation Study Benchmark Script for Handwritten Character Recognition System
 ------------------------------------------------------------------------------
-Evaluates the quantitative impact of each core module:
-  - M1: Baseline CNN (Raw unaligned input)
-  - M2: + Centroid Moment Alignment
-  - M3: + Test-Time Augmentation (TTA 11-variant ensemble)
-  - M4: + Geometric Constraints (Aspect Ratio 0/O + Relative Height)
-  - M5: + Maximum A Posteriori (MAP) Lexicon & Regex Pattern Decoding
+Compares shifted input, the dataset transform and 11-view TTA on single glyphs.
+Synthetic sequences use label-derived geometry and a shared set of glyphs.
+Report descriptive scores with explicit denominators and casing rules.
 
 Author: DongFengPo1412 / Project Contributors
 Usage: python ablation_benchmark.py [--samples 5000] [--device cuda/cpu]
@@ -19,9 +16,6 @@ import random
 import argparse
 import json
 
-if hasattr(sys.stdout, 'reconfigure'):
-    sys.stdout.reconfigure(encoding='utf-8')
-
 import numpy as np
 import torch
 import torch.nn.functional as F
@@ -31,13 +25,37 @@ from src.model import HandwrittenCNN
 from src.utils import get_dataloaders, label_map
 from src.corrector import HandwrittenCorrector
 
-# Fix random seed for strict reproducibility
 SEED = 42
-random.seed(SEED)
-np.random.seed(SEED)
-torch.manual_seed(SEED)
-if torch.cuda.is_available():
-    torch.cuda.manual_seed_all(SEED)
+STAGES = {
+    "M1": "Randomly shifted input",
+    "M2": "Dataset input, single pass",
+    "M3": "11-view TTA",
+    "M4": "TTA + label-derived geometry and word type",
+    "M5": "TTA + label-derived geometry and decoder",
+}
+
+
+def score_sequences(pairs):
+    """All stages use the same reference strings and the same case policies."""
+    n = len(pairs)
+    chars = sum(len(truth) for truth, _ in pairs)
+    matched = sum(a == b for truth, pred in pairs for a, b in zip(truth, pred))
+    exact = sum(truth == pred for truth, pred in pairs)
+    folded = sum(truth.lower() == pred.lower() for truth, pred in pairs)
+    return {
+        "sequences": n, "characters": chars,
+        "char_acc_exact": round(100 * matched / chars, 2),
+        "seq_acc_exact": round(100 * exact / n, 2),
+        "seq_acc_ignore_case": round(100 * folded / n, 2),
+    }
+
+
+def save_results(model_path, report):
+    # The original JSON is cited by the historical notes and uses different metrics.
+    path = os.path.join(os.path.dirname(model_path), "ablation_benchmark_latest.json")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(report, f, indent=2, ensure_ascii=False)
+    print(f"Results saved to {path}")
 
 
 def predict_tta_batch(model, img_batch, device):
@@ -80,19 +98,22 @@ def predict_tta_batch(model, img_batch, device):
     return probs_reshaped.mean(dim=0)
 
 
-def shift_image_random(img_tensor, max_shift=3):
+def shift_image_random(img_tensor, rng, max_shift=3):
     """
     Simulate unaligned physical handwriting crops with random spatial jitter
     """
     b, c, h, w = img_tensor.shape
-    dx = random.randint(-max_shift, max_shift)
-    dy = random.randint(-max_shift, max_shift)
+    dx = rng.randint(-max_shift, max_shift)
+    dy = rng.randint(-max_shift, max_shift)
     pad = max_shift + 1
     padded = F.pad(img_tensor, (pad, pad, pad, pad), mode='constant', value=0)
     return padded[:, :, pad + dy:pad + dy + 28, pad + dx:pad + dx + 28]
 
 
 def run_ablation(test_samples=5000, device_str='cuda'):
+    if test_samples <= 0:
+        raise ValueError("--samples must be a positive integer")
+    rng = random.Random(SEED)
     device = torch.device(device_str if torch.cuda.is_available() and device_str == 'cuda' else 'cpu')
     print("=" * 75)
     print(f"🚀 Handwritten Character Recognition Ablation Benchmark")
@@ -107,7 +128,7 @@ def run_ablation(test_samples=5000, device_str='cuda'):
         return
 
     try:
-        model.load_state_dict(torch.load(model_path, map_location=device, weights_only=False))
+        model.load_state_dict(torch.load(model_path, map_location=device, weights_only=True))
         print(f"[+] Loaded weights successfully: {model_path}")
     except Exception as e:
         print(f"[-] Failed loading weights: {e}")
@@ -118,17 +139,16 @@ def run_ablation(test_samples=5000, device_str='cuda'):
     _, _, full_test_loader = get_dataloaders(batch_size=128)
     test_dataset = full_test_loader.dataset
     indices = list(range(min(test_samples, len(test_dataset))))
+    if not indices:
+        raise ValueError("The EMNIST test set is empty")
     sub_test_set = Subset(test_dataset, indices)
     eval_loader = DataLoader(sub_test_set, batch_size=256, shuffle=False, num_workers=0)
-
-    # 3. Setup Corrector
-    corrector = HandwrittenCorrector()
 
     # --- Phase 1: Character-Level Ablation ---
     print("\n[*] Phase 1: Evaluating Single Character Accuracy (M1 ~ M3)...")
     correct_m1 = 0  # Raw Unaligned Baseline (Simulating handwriting positioning variance)
-    correct_m2 = 0  # Canonical Centered (Baseline with centroid alignment)
-    correct_m3 = 0  # Centered + TTA (11-variant ensemble)
+    correct_m2 = 0
+    correct_m3 = 0
     total_chars = 0
 
     t_start = time.time()
@@ -139,17 +159,17 @@ def run_ablation(test_samples=5000, device_str='cuda'):
             total_chars += bsz
 
             # M1: Unaligned baseline (simulate off-center pen stroke)
-            data_unaligned = shift_image_random(data, max_shift=2)
+            data_unaligned = shift_image_random(data, rng, max_shift=2)
             out_m1 = model(data_unaligned)
             pred_m1 = out_m1.argmax(dim=1)
             correct_m1 += (pred_m1 == target).sum().item()
 
-            # M2: Standard aligned single-pass CNN
+            # M2: Standard dataset transform, no extra alignment
             out_m2 = model(data)
             pred_m2 = out_m2.argmax(dim=1)
             correct_m2 += (pred_m2 == target).sum().item()
 
-            # M3: Centered + TTA 11-variant ensemble
+            # M3: TTA on the same dataset input
             probs_m3 = predict_tta_batch(model, data, device)
             pred_m3 = probs_m3.argmax(dim=1)
             correct_m3 += (pred_m3 == target).sum().item()
@@ -157,16 +177,24 @@ def run_ablation(test_samples=5000, device_str='cuda'):
             if (batch_idx + 1) % 10 == 0 or total_chars >= len(indices):
                 print(f"    Evaluated {total_chars}/{len(indices)} characters ({time.time() - t_start:.1f}s)...")
 
-    acc_m1 = correct_m1 / total_chars * 100.0
-    acc_m2 = correct_m2 / total_chars * 100.0
-    acc_m3 = correct_m3 / total_chars * 100.0
+    report = {
+        "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "device": str(device),
+        "seed": SEED,
+        "stages": STAGES,
+        "single_glyphs": {
+            "samples": total_chars,
+            "char_acc_exact": {
+                stage: round(100 * correct / total_chars, 2)
+                for stage, correct in zip(("M1", "M2", "M3"), (correct_m1, correct_m2, correct_m3))
+            },
+        },
+        "synthetic_sequences": {"sequences": 0, "characters": 0},
+    }
+    for stage, score in report["single_glyphs"]["char_acc_exact"].items():
+        print(f"    {stage} {STAGES[stage]}  {score:.2f}% ({total_chars} glyphs, case-sensitive)")
 
-    print(f"    -> M1 Raw Unaligned Baseline:   {acc_m1:.2f}%")
-    print(f"    -> M2 Centroid Aligned:         {acc_m2:.2f}%")
-    print(f"    -> M3 Centroid + TTA Ensemble:  {acc_m3:.2f}%")
-
-    # --- Phase 2: Sequence & Word-Level Ablation ---
-    print("\n[*] Phase 2: Evaluating Sequence-Level Decoding & Correction (M1 ~ M5)...")
+    print("\n[*] Phase 2: Synthetic sequences with label-derived geometry (M1 ~ M5)")
 
     # Collect class prototype images from test set for synthetic sequence generation
     class_images = {i: [] for i in range(62)}
@@ -192,34 +220,29 @@ def run_ablation(test_samples=5000, device_str='cuda'):
         "31415926", "27182818", "88889999"
     ]
 
-    seq_total = len(test_word_list)
-    seq_m1_correct = 0
-    seq_m2_correct = 0
-    seq_m3_correct = 0
-    seq_m4_correct = 0
-    seq_m5_correct = 0
+    missing = sorted({ch for word in test_word_list for ch in word if not class_images[char_to_idx[ch]]})
+    if missing:
+        print(f"Skipping synthetic sequences. Missing glyphs: {', '.join(missing)}. Increase --samples.")
+        report["synthetic_sequences"]["missing_glyphs"] = missing
+        save_results(model_path, report)
+        return report
 
-    char_m4_correct = 0
-    char_m5_correct = 0
-    total_seq_chars = sum(len(w) for w in test_word_list)
-
+    corrector = HandwrittenCorrector()
+    predictions = {stage: [] for stage in STAGES}
     for word in test_word_list:
-        n = len(word)
-        word_imgs_aligned = []
+        word_imgs = []
         word_imgs_unaligned = []
         aspect_ratios = []
         relative_heights = []
-        targets = []
 
         is_numeric = word.isdigit()
 
         for ch in word:
             idx = char_to_idx[ch]
-            targets.append(idx)
             # Pick a real sample from test set
-            base_img = random.choice(class_images[idx]).unsqueeze(0).to(device)
-            word_imgs_aligned.append(base_img)
-            word_imgs_unaligned.append(shift_image_random(base_img, max_shift=2))
+            base_img = rng.choice(class_images[idx]).unsqueeze(0).to(device)
+            word_imgs.append(base_img)
+            word_imgs_unaligned.append(shift_image_random(base_img, rng, max_shift=2))
 
             # Geometric attributes
             if ch in "0Oo":
@@ -242,96 +265,60 @@ def run_ablation(test_samples=5000, device_str='cuda'):
         for img in word_imgs_unaligned:
             with torch.no_grad():
                 pred_m1_chars.append(label_map[model(img).argmax(dim=1).item()])
-        if "".join(pred_m1_chars) == word:
-            seq_m1_correct += 1
+        predictions["M1"].append((word, "".join(pred_m1_chars)))
 
-        # M2: Aligned Raw argmax
+        # M2: Dataset input, single pass
         pred_m2_chars = []
-        for img in word_imgs_aligned:
+        for img in word_imgs:
             with torch.no_grad():
                 pred_m2_chars.append(label_map[model(img).argmax(dim=1).item()])
-        if "".join(pred_m2_chars) == word:
-            seq_m2_correct += 1
+        predictions["M2"].append((word, "".join(pred_m2_chars)))
 
         # M3: TTA probabilities
         tta_probs_list = []
         pred_m3_chars = []
-        for img in word_imgs_aligned:
+        for img in word_imgs:
             probs = predict_tta_batch(model, img, device)
             tta_probs_list.append(probs.squeeze(0))
             pred_m3_chars.append(label_map[probs.argmax(dim=1).item()])
-        if "".join(pred_m3_chars) == word:
-            seq_m3_correct += 1
+        predictions["M3"].append((word, "".join(pred_m3_chars)))
 
         # M4: Geometry Adjusted (Aspect ratio + relative height without lexicon)
         ctx = "numeric" if is_numeric else "alpha"
         geo_probs = corrector.apply_geometry_corrections(tta_probs_list, aspect_ratios, relative_heights, ctx)
         pred_m4_chars = [label_map[p.argmax().item()] for p in geo_probs]
-        for p_ch, t_idx in zip(pred_m4_chars, targets):
-            if p_ch == label_map[t_idx]:
-                char_m4_correct += 1
-        if "".join(pred_m4_chars) == word:
-            seq_m4_correct += 1
+        predictions["M4"].append((word, "".join(pred_m4_chars)))
 
-        # M5: Full Pipeline (Geometry + MAP Lexicon / Regex Masking)
+        # M5: Keep the deployed correction rules, including numeric protection.
         _, decoded_str, _ = corrector.decode_sequence(tta_probs_list, aspect_ratios, relative_heights)
-        for d_ch, t_idx in zip(decoded_str, targets):
-            if d_ch == label_map[t_idx]:
-                char_m5_correct += 1
-        if decoded_str.lower() == word.lower():
-            seq_m5_correct += 1
+        predictions["M5"].append((word, decoded_str))
 
-    seq_acc_m1 = seq_m1_correct / seq_total * 100.0
-    seq_acc_m2 = seq_m2_correct / seq_total * 100.0
-    seq_acc_m3 = seq_m3_correct / seq_total * 100.0
-    seq_acc_m4 = seq_m4_correct / seq_total * 100.0
-    seq_acc_m5 = seq_m5_correct / seq_total * 100.0
+    synthetic = report["synthetic_sequences"]
+    synthetic.update(sequences=len(test_word_list), characters=sum(map(len, test_word_list)), results={})
+    print(f"{synthetic['sequences']} synthetic sequences, {synthetic['characters']} characters")
+    print("Stage | Character (exact) | Sequence (exact) | Sequence (ignore case)")
+    for stage, pairs in predictions.items():
+        scores = score_sequences(pairs)
+        print(f"{stage}    | {scores['char_acc_exact']:>15.2f}% | {scores['seq_acc_exact']:>14.2f}% "
+              f"| {scores['seq_acc_ignore_case']:>20.2f}%  {STAGES[stage]}")
+        for group, select in (("words", str.isalpha), ("digits", str.isdigit)):
+            subset = [pair for pair in pairs if select(pair[0])]
+            if subset:
+                scores[group] = score_sequences(subset)
+        synthetic["results"][stage] = scores
 
-    acc_m4 = char_m4_correct / total_seq_chars * 100.0
-    acc_m5 = char_m5_correct / total_seq_chars * 100.0
-
-    print("\n" + "=" * 75)
-    print("📊 Quantitative Ablation Results Summary")
-    print("=" * 75)
-    headers = ["Stage", "Configuration", "Character Acc", "Sequence Acc", "Key Mechanism"]
-    rows = [
-        ["M1", "Baseline CNN (Raw Unaligned)", f"{acc_m1:.1f}%", f"{seq_acc_m1:.1f}%", "Vulnerable to pen jitter & spatial offsets"],
-        ["M2", "+ Centroid Alignment", f"{acc_m2:.1f}% (+{acc_m2-acc_m1:.1f}%)", f"{seq_acc_m2:.1f}% (+{seq_acc_m2-seq_acc_m1:.1f}%)", "Eliminates translation offset variance"],
-        ["M3", "+ TTA (11-Variant Ensemble)", f"{acc_m3:.1f}% (+{acc_m3-acc_m2:.1f}%)", f"{seq_acc_m3:.1f}% (+{seq_acc_m3-seq_acc_m2:.1f}%)", "Smooths deformation & angle noise"],
-        ["M4", "+ Geometric Constraints", f"{acc_m4:.1f}% (+{acc_m4-acc_m3:.1f}%)", f"{seq_acc_m4:.1f}% (+{seq_acc_m4-seq_acc_m3:.1f}%)", "Resolves 0/O & symmetric case ambiguities"],
-        ["M5", "Full Pipeline (+ MAP & Regex)", f"{acc_m5:.1f}% (+{acc_m5-acc_m4:.1f}%)", f"{seq_acc_m5:.1f}% (+{seq_acc_m5-seq_acc_m4:.1f}%)", "Language & structured format decoding"]
-    ]
-
-    print(f"{'Stage':<6} | {'Configuration':<30} | {'Char Acc':<16} | {'Seq Acc':<16} | {'Key Mechanism'}")
-    print("-" * 100)
-    for r in rows:
-        print(f"{r[0]:<6} | {r[1]:<30} | {r[2]:<16} | {r[3]:<16} | {r[4]}")
-    print("=" * 100)
-
-    # Save to JSON
-    output_res = {
-        "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
-        "device": str(device),
-        "test_samples_evaluated": total_chars,
-        "sequences_evaluated": seq_total,
-        "results": {
-            "M1": {"char_acc": round(acc_m1, 2), "seq_acc": round(seq_acc_m1, 2)},
-            "M2": {"char_acc": round(acc_m2, 2), "seq_acc": round(seq_acc_m2, 2)},
-            "M3": {"char_acc": round(acc_m3, 2), "seq_acc": round(seq_acc_m3, 2)},
-            "M4": {"char_acc": round(acc_m4, 2), "seq_acc": round(seq_acc_m4, 2)},
-            "M5": {"char_acc": round(acc_m5, 2), "seq_acc": round(seq_acc_m5, 2)},
-        }
-    }
-    json_path = os.path.join(os.path.dirname(__file__), "checkpoints", "ablation_benchmark_results.json")
-    with open(json_path, 'w', encoding='utf-8') as f:
-        json.dump(output_res, f, indent=2, ensure_ascii=False)
-    print(f"\n[+] Results successfully archived to {json_path}")
+    save_results(model_path, report)
+    return report
 
 
 if __name__ == "__main__":
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description="Ablation Study Benchmark")
     parser.add_argument("--samples", type=int, default=5000, help="Number of test samples to evaluate")
     parser.add_argument("--device", type=str, default="cuda", help="Device to use: cuda or cpu")
     args = parser.parse_args()
 
+    if args.samples <= 0:
+        parser.error("--samples must be a positive integer")
     run_ablation(test_samples=args.samples, device_str=args.device)

@@ -54,7 +54,9 @@ python predict.py
 python ablation_benchmark.py --samples 5000 --device cuda
 ```
 
-The [CPU smoke test](../tests/test_training_smoke.py) uses one synthetic batch and a temporary directory. It checks training and checkpoint I/O only. Training backs up the current weights before replacing them and generating plots. If the backup fails, training stops. The prediction script downloads data and opens plots; benchmark overwrites the JSON. Preserve your own weights/results and read [evaluation limitations](technical-notes.en.md#evaluation). Repeating the same method does not remove its bias. `revert_model.py` overwrites the primary checkpoint from backup and is not a default setup step.
+The [CPU smoke test](../tests/test_training_smoke.py) uses one synthetic batch and a temporary directory. It checks training and checkpoint I/O only. Training backs up the current weights before replacing them and generating plots. If the backup fails, training stops. The prediction script downloads data and opens plots. Preserve your own weights/results and read [evaluation limitations](technical-notes.en.md#evaluation). Repeating the same method does not remove its bias. `revert_model.py` overwrites the primary checkpoint from backup and is not a default setup step.
+
+Use a positive `--samples` value. If the selected glyphs cannot form every test string, the script lists the missing classes and saves only single-glyph scores. Each run replaces `checkpoints/ablation_benchmark_latest.json` and preserves the archived JSON.
 
 <a id="checks"></a>
 
@@ -66,7 +68,7 @@ python src/test_new_patterns.py
 python -B -m unittest discover -s tests -v
 ```
 
-The scripts cover 12 segmentation cases and 7 constructed probability cases. The final command runs 33 tests with synthetic data and local fixtures. These checks require no camera, released weights or cloud credentials. They do not estimate recognition accuracy.
+The scripts cover 12 segmentation cases and 7 constructed probability cases. The final command runs 38 tests with synthetic data and local fixtures. These checks require no camera, released weights or cloud credentials. They do not estimate recognition accuracy.
 
 | Symptom | Inspect |
 | :--- | :--- |
