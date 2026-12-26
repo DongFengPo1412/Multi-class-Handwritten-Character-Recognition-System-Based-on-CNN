@@ -2,11 +2,11 @@ import sys
 import io
 import torch
 import torch.optim as optim
+from src.checkpoint_io import copy_weights, save_weights
 from src.model import HandwrittenCNN
 from src.utils import get_dataloaders, label_map
 import os
 import time
-import shutil
 import random
 import numpy as np
 
@@ -26,10 +26,10 @@ def train(seed=42):
     # 1.5 安全备份：如果已有已训练的模型权重，自动备份以防意外覆盖破坏
     if os.path.exists("checkpoints/emnist_model.pth"):
         try:
-            shutil.copy("checkpoints/emnist_model.pth", "checkpoints/emnist_model_backup.pth")
+            copy_weights("checkpoints/emnist_model.pth", "checkpoints/emnist_model_backup.pth")
             print("  [Backup] 成功备份现有模型权重到 checkpoints/emnist_model_backup.pth")
-        except OSError as exc:
-            raise RuntimeError("备份原有权重失败，已停止训练。") from exc
+        except Exception as exc:
+            raise RuntimeError("原权重校验或备份失败，已保留原有备份并停止训练。") from exc
 
     # 2. 获取数据加载器 (对应优化的 utils.py，包含 10% 验证集)
     train_loader, val_loader, test_loader = get_dataloaders(batch_size=128, seed=seed)
@@ -156,7 +156,7 @@ def train(seed=42):
         # --- 保存最优模型与早停逻辑 ---
         if val_acc > best_val_acc:
             best_val_acc = val_acc
-            torch.save(model.state_dict(), "checkpoints/emnist_model.pth")
+            save_weights(model.state_dict(), "checkpoints/emnist_model.pth")
             print(f"  [Model Update] 检测到模型提升，已更新权重 (Best Acc: {best_val_acc:.2f}%)")
             no_improve_epochs = 0
         else:

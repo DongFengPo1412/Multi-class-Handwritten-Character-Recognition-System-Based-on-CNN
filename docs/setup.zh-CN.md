@@ -54,7 +54,9 @@ python predict.py
 python ablation_benchmark.py --samples 5000 --device cuda
 ```
 
-[CPU 流程测试](../tests/test_training_smoke.py)在临时目录使用一个合成批次，仅核对训练流程和检查点读写。训练会先备份已有权重，再写入新权重并生成曲线。备份失败时训练停止。predict下载数据并弹图。先保留自己的权重与结果，查看[评测问题](technical-notes.zh-CN.md#evaluation)，不能把再次运行旧方法称为解决了偏差。`revert_model.py`会用备份覆盖主权重，也不是默认运行步骤。
+[CPU 流程测试](../tests/test_training_smoke.py)在临时目录使用一个合成批次，仅核对训练流程和检查点读写。训练会先备份已有权重，再写入新权重并生成曲线。备份失败时训练停止。predict下载数据并弹图。先保留自己的权重与结果，查看[评测问题](technical-notes.zh-CN.md#evaluation)，不能把再次运行旧方法称为解决了偏差。
+
+仅在需要恢复时运行 `python revert_model.py`。保存、备份和恢复都会在目标目录中写入临时文件，按 62 类网络严格加载并检查参数是否有限，再原子替换目标。主权重损坏时训练停止，原备份不变。备份缺失、校验或替换失败时，恢复命令返回非零退出码并保留主权重。
 
 `--samples` 须为正整数。若样本缺少合成词表所需的字符，脚本列出缺失类别并仅保存单字结果。评测成功后才更新 `checkpoints/ablation_benchmark_latest.json`。权重缺失、损坏或不兼容时返回退出码 1。读取报告前请先核对退出码。历史 JSON 保持不变。
 
