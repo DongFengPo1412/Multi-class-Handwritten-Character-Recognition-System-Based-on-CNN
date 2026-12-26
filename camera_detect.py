@@ -6,8 +6,10 @@ from src.model import HandwrittenCNN
 from src.utils import label_map
 from src.corrector import HandwrittenCorrector
 from src.baidu_ocr import BaiduOCRClient, BaiduOCRUnavailable
+from src.camera_io import available_cameras, open_camera, read_frame, release_camera
 from src.local_ocr import segment_character_boxes
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 
 # 初始化纠错器
 corrector = HandwrittenCorrector()
@@ -93,15 +95,7 @@ def scan_cameras(max_to_try=3):
     """
     扫描系统中可用的摄像头索引
     """
-    available = []
-    for i in range(max_to_try):
-        cap = cv2.VideoCapture(i)
-        if cap.isOpened():
-            ret, frame = cap.read()
-            if ret:
-                available.append(i)
-            cap.release()
-    return available
+    return available_cameras(max_to_try)
 
 
 def create_cloud_ocr():
@@ -441,8 +435,11 @@ def render_dashboard(
     return canvas
 
 
-def close_debug_windows():
-    for name in ("Debug: Segments", "Debug: Baidu OCR Input", "AI Vision Debug"):
+def close_debug_windows(*, keep_preview=False):
+    names = ["Debug: Segments", "Debug: Baidu OCR Input"]
+    if not keep_preview:
+        names.append("AI Vision Debug")
+    for name in names:
         try:
             cv2.destroyWindow(name)
         except cv2.error:
@@ -470,11 +467,19 @@ def main():
     else:
         print(f"[Camera] 发现可用摄像头索引: {available_cams}")
 
+    with ExitStack() as cleanup:
+        cleanup.callback(cv2.destroyAllWindows)
+        executor = ThreadPoolExecutor(max_workers=1)
+        cleanup.callback(executor.shutdown, wait=False, cancel_futures=True)
+        run_camera_loop(available_cams, model, device, executor, cleanup)
+
+
+def run_camera_loop(available_cams, model, device, executor, cleanup):
     cam_list_idx = 0
     current_cam = available_cams[cam_list_idx]
-    
-    # 启动默认摄像头后端
-    cap = cv2.VideoCapture(current_cam)
+    cap = open_camera(current_cam)
+    # Resolve the current handle at exit, including after retries and switches.
+    cleanup.callback(lambda: release_camera(cap))
     final_result = ""
     raw_result = ""
     cloud_result = ""
@@ -484,7 +489,6 @@ def main():
     uncertain_infos = []
     debug_enabled = False
     latest_debug_frame = None
-    executor = ThreadPoolExecutor(max_workers=1)
     cloud_future = None
 
     print("\n" + "=" * 50)
@@ -526,11 +530,11 @@ def main():
         # 按键交互 3：动态切换当前摄像头信号源
         # ----------------------------------------------------
         elif key == ord('c'):
-            cap.release()
+            release_camera(cap)
             cam_list_idx = (cam_list_idx + 1) % len(available_cams)
             current_cam = available_cams[cam_list_idx]
             print(f"[Camera] 正在热切换摄像头设备到索引: {current_cam} ...")
-            cap = cv2.VideoCapture(current_cam)
+            cap = open_camera(current_cam)
             final_result = ""
             raw_result = ""
             cloud_result = ""
@@ -556,14 +560,14 @@ def main():
         elif key == ord('q'):
             break
 
-        ret, frame = cap.read()
-        if not ret or frame is None or not frame.size:
+        frame = read_frame(cap)
+        if frame is None:
             print("[Warning] 无法读取摄像头帧，请检查摄像头占用或物理连接！")
             # 自动尝试重新打开
             key = cv2.waitKey(1000) & 0xFF
             if key not in (ord('q'), ord('c')):
-                cap.release()
-                cap = cv2.VideoCapture(current_cam)
+                release_camera(cap)
+                cap = open_camera(current_cam)
             continue
 
         h_f, w_f, _ = frame.shape
@@ -576,10 +580,10 @@ def main():
         gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
 
         # ----------------------------------------------------
-        # 【算法升级 1】：高斯差分消除不均匀阴影 (Illumination Map Subtraction)
+        # 【算法升级 1】：高斯背景除法校正光照 (Illumination Normalization)
         # ----------------------------------------------------
         bg = cv2.GaussianBlur(gray, (51, 51), 0)  # 估计光照背景
-        gray_no_shadow = cv2.divide(gray, bg, scale=255)  # 差分消除阴影
+        gray_no_shadow = cv2.divide(gray, bg, scale=255)  # 背景除法
 
         # CLAHE 局部对比度增强
         clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
@@ -649,6 +653,7 @@ def main():
         # 按键交互 1：执行识别与后处理修正
         # ----------------------------------------------------
         if key == ord(' '):
+            latest_debug_frame = None
             if cloud_future is not None:
                 cloud_future.cancel()
                 cloud_future = None
@@ -679,6 +684,8 @@ def main():
             print(f"\n[分割报告] 最终定位到 {len(valid_chars)} 个独立字符 / {len(valid_lines)} 行（已按阅读顺序排序）")
 
             if len(valid_chars) == 0:
+                if debug_enabled:
+                    close_debug_windows(keep_preview=True)
                 print("[-] 未在红框内检测到有效的手写字符！")
                 continue
 
@@ -784,10 +791,6 @@ def main():
                 cloud_status = "unavailable"
             else:
                 cloud_status = "disabled"
-
-    cap.release()
-    executor.shutdown(wait=False, cancel_futures=True)
-    cv2.destroyAllWindows()
 
 
 if __name__ == "__main__":

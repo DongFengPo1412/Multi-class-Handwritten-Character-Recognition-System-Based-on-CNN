@@ -41,7 +41,7 @@ See [source, architecture, and equations](docs/technical-notes.en.md). Lexicon d
 
 Stored screenshots cover digits, multiple lines, phone-like strings, and mixed sequences. Curves and confusion-matrix images are historical illustrations, not independent proof of current accuracy or speed.
 
-Offline checks cover 12 segmentation cases, 7 correction examples and 38 unit tests. One synthetic CPU batch exercised a training update, validation, checkpoint saving and reload. The cloud switch stays unavailable if initialization fails. Digit-only readings are preserved. In short IDs such as `A0`, replacing zero with a letter requires both shape and classifier evidence when no word matches. For letter-heavy codes such as `STM32`, a word correction requires a lexicon match and support from the original character probabilities. For alphabetic words, a correction that changes a letter beyond case is rejected if the original character has probability ≥ 0.90 or the candidate has < 0.10 across both cases. Resuming the preview cancels pending uploads and drops late results.
+Offline checks cover 12 segmentation cases, 7 correction examples and 44 unit tests. One synthetic CPU batch exercised a training update, validation, checkpoint saving and reload. The cloud switch stays unavailable if initialization fails. Digit-only readings are preserved. In short IDs such as `A0`, replacing zero with a letter requires both shape and classifier evidence when no word matches. For letter-heavy codes such as `STM32`, a word correction requires a lexicon match and support from the original character probabilities. For alphabetic words, a correction that changes a letter beyond case is rejected if the original character has probability ≥ 0.90 or the candidate has < 0.10 across both cases. Resuming the preview cancels pending uploads and drops late results.
 
 The [historical ablation](docs/technical-notes.en.md#evaluation) used synthetic sequences and geometry derived from ground truth. End-to-end camera accuracy remains unmeasured. Current runs report single glyphs separately from synthetic sequences. Each sequence stage reports both exact and case-insensitive matches.
 
@@ -55,13 +55,13 @@ The [historical ablation](docs/technical-notes.en.md#evaluation) used synthetic 
 python desktop_app.py
 ```
 
-A failed camera read clears both previews and blocks recognition until a new frame arrives. Space recognizes/resumes; Enter/Esc resumes; C switches cameras; B toggles the cloud reference; Q quits. See [setup, credentials, and training](docs/setup.en.md).
+Startup skips cameras that fail to open or deliver a valid frame. A failed camera read clears both previews and blocks recognition until a new frame arrives. Space recognizes/resumes; Enter/Esc resumes; C switches cameras; B toggles the cloud reference; Q quits. See [setup, credentials, and training](docs/setup.en.md).
 
 ## Scope and next steps
 
 The local vocabulary is `0–9/A–Z/a–z`, without Chinese, punctuation, or an end-to-end cursive sequence model. Segmentation, layout, and correction are heuristics that can split, merge, or rewrite text incorrectly.
 
-The current training code uses disjoint 90/10 training and validation splits with seed 42, seeded workers and deterministic validation transforms. The released checkpoint predates these changes. Missing or incompatible weights stop initialization and trigger a desktop error dialog. The historical curves do not measure the effect of these changes.
+The current training code uses disjoint 90/10 training and validation splits with seed 42, seeded workers and deterministic validation transforms. The released checkpoint predates these changes. Missing or incompatible weights stop initialization and trigger a desktop error dialog. `ablation_benchmark.py` exits with code 1 on a checkpoint error and leaves the previous report intact. The historical curves do not measure the effect of these changes.
 
 ## Attribution and license
 

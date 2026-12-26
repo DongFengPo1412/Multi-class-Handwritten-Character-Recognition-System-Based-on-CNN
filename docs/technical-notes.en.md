@@ -9,6 +9,7 @@
 | Path | Responsibility |
 | :--- | :--- |
 | [desktop_app.py](../desktop_app.py) | Main workbench, camera, one worker, 80 ms result polling, frozen-frame boxes. |
+| [src/camera_io.py](../src/camera_io.py) | Shared camera discovery, frame validation and device release for both interfaces. |
 | [src/local_ocr.py](../src/local_ocr.py) | Preprocessing, segmentation, order, 11-view inference, word-level decoding. |
 | [src/model.py](../src/model.py) / [src/utils.py](../src/utils.py) | CNN, labels, EMNIST orientation, augmentation, split. |
 | [src/corrector.py](../src/corrector.py) / [lexicon](../src/words.txt) | 5459 unique accepted words, probability adjustment, length candidates, masks. |
@@ -22,7 +23,7 @@
 
 ## Images, characters, and layout
 
-`recognize` uses mean border brightness 127 to select the background path. Light-background Gaussian kernels are about 8% of the maximum dimension, forced odd; CLAHE is 2.0/8×8, and adaptive windows are about 1.5%, at least 3, with constant 4. Dark backgrounds use median/Gaussian filtering and Otsu without division. Live preview still uses a fixed 51 kernel and different thresholds; it is not the exact inference input.
+`recognize` uses mean border brightness 127 to select the background path. Light-background Gaussian kernels are about 8% of the maximum dimension, forced odd; CLAHE is 2.0/8×8, and adaptive windows are about 1.5%, at least 3, with constant 4. Dark backgrounds use median/Gaussian filtering and Otsu without division. The desktop preview and recognition both use `binarize_roi`. The preview inverts the mask for display. Only the legacy `camera_detect.py` uses a fixed 51×51 background kernel.
 
 Segmentation estimates horizontal bands, then applies 2×2 closing/opening, contour filtering, and iterative merging within each band. In wide boxes, deep valleys in the column projection delimit candidate glyphs. A weaker cut is retained only if its span is still at least 18 pixels wide and 1.18 times the box height. Cursive/vertical layouts are not universally supported; pixel thresholds and square-ROI assumptions remain.
 
@@ -101,7 +102,7 @@ These are not current camera metrics. M1 adds random shifts; M2 directly uses da
 
 ## Validation and further work
 
-Twelve segmentation cases, seven correction cases and 38 offline tests passed. In a separate CPU check with the released weights, OpenCV SIMPLEX samples of `HELLO` and `HELL0` each yielded five boxes (scale 2.2 or 2.4, thickness 5). Both produced raw `HELL0` and corrected `HELLO`. Check the raw reading when a code resembles a word. These synthetic samples do not measure handwriting accuracy.
+Twelve segmentation cases, seven correction cases and 44 offline tests passed. In a separate CPU check with the released weights, OpenCV SIMPLEX samples of `HELLO` and `HELL0` each yielded five boxes (scale 2.2 or 2.4, thickness 5). Both produced raw `HELL0` and corrected `HELLO`. Check the raw reading when a code resembles a word. These synthetic samples do not measure handwriting accuracy.
 
 Bounding boxes are sorted before merging. Containment is checked in both directions, and a narrow stroke near the line height can survive the relative area filter. On synthetic OpenCV SIMPLEX samples (scale 2.2, thickness 4), `INPUT`, `HIT` and `KIT` produced 5, 3 and 3 boxes. The historical model read the single vertical stroke as `1` in all three samples.
 

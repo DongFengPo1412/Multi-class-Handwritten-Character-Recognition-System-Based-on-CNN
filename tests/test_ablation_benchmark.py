@@ -1,7 +1,9 @@
 """Offline checks for the benchmark's sample scope and scoring conventions."""
 import io
 import json
-from contextlib import redirect_stdout
+import runpy
+import shutil
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -21,6 +23,32 @@ class BenchmarkTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "--samples"):
                     benchmark.run_ablation(count, "cpu")
             cnn.assert_not_called()
+
+    def test_unusable_checkpoint_fails_cli_and_preserves_latest(self):
+        with TemporaryDirectory() as d:
+            script = Path(d) / "ablation_benchmark.py"
+            shutil.copyfile(benchmark.__file__, script)
+            folder = Path(d) / "checkpoints"
+            folder.mkdir()
+            path = folder / "emnist_model.pth"
+            latest = folder / "ablation_benchmark_latest.json"
+            latest.write_bytes(b"previous")
+            for failure in ("missing", "corrupt", "incompatible"):
+                with self.subTest(failure=failure):
+                    if failure == "corrupt":
+                        path.write_bytes(b"invalid")
+                    elif failure == "incompatible":
+                        torch.save({"wrong": torch.ones(1)}, path)
+                    err = io.StringIO()
+                    with patch("sys.argv", [str(script), "--device", "cpu"]), \
+                            patch("src.utils.get_dataloaders") as data, \
+                            redirect_stderr(err), redirect_stdout(io.StringIO()), \
+                            self.assertRaises(SystemExit) as exit_status:
+                        runpy.run_path(str(script), run_name="__main__")
+                    self.assertEqual(exit_status.exception.code, 1)
+                    self.assertTrue(err.getvalue())
+                    data.assert_not_called()
+                    self.assertEqual(latest.read_bytes(), b"previous")
 
     def test_exact_and_case_insensitive_scores_have_the_same_denominator(self):
         scores = benchmark.score_sequences([("aB", "AB"), ("000", "000")])

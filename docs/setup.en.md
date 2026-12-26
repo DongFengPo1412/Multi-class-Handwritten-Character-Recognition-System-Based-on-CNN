@@ -36,13 +36,13 @@ Tkinter/display and a camera are needed for the workbench. Training/prediction r
 
 ## Workbench and optional cloud reference
 
-Run `python desktop_app.py` from the repository root and confirm successful CNN loading in the console. Camera indices 0–3 are scanned, falling back to 0. Place text in the central square ROI; Space recognizes/resumes, Enter/Esc resumes, C switches cameras, B toggles cloud, Q quits.
+Run `python desktop_app.py` from the repository root and confirm successful CNN loading in the console. Camera indices 0–3 are scanned, falling back to 0. Place text in the central square ROI; Space recognizes/resumes, Enter/Esc resumes, C switches cameras, B toggles cloud, Q quits. Before retrying, check the camera connection and press C to reopen the next listed device. With only one index, C retries it.
 
 Configure cloud credentials through `BAIDU_OCR_API_KEY`/`BAIDU_OCR_SECRET_KEY` or ignored `baiduocr/key.txt`; see [key.example.txt](../baiduocr/key.example.txt). With credentials, initialization requests a token, and enabled recognition uploads JPEG/Base64 ROI data to Baidu. Local processing works without credentials. Never commit keys.
 
 Resuming, switching cameras, closing the app or disabling cloud OCR cancels pending uploads for that frame. Requests already sent cannot be recalled. Cloud errors omit URLs, credentials and response bodies.
 
-`camera_detect.py` is a separate historical interface/processing path; its screenshots or timing do not establish every behavior of the primary entry. The legacy interface centers a square up to 350 pixels wide. During camera retries, `c` changes cameras and `q` exits. Switching cameras or disabling cloud OCR discards pending results.
+`camera_detect.py` is a separate historical interface/processing path; its screenshots or timing do not establish every behavior of the primary entry. The legacy interface centers a square up to 350 pixels wide. During camera retries, `c` changes cameras and `q` exits. Switching cameras or disabling cloud OCR discards pending results. Starting a new recognition clears the previous segment overlay, including when no characters are detected.
 
 <a id="training"></a>
 
@@ -56,7 +56,7 @@ python ablation_benchmark.py --samples 5000 --device cuda
 
 The [CPU smoke test](../tests/test_training_smoke.py) uses one synthetic batch and a temporary directory. It checks training and checkpoint I/O only. Training backs up the current weights before replacing them and generating plots. If the backup fails, training stops. The prediction script downloads data and opens plots. Preserve your own weights/results and read [evaluation limitations](technical-notes.en.md#evaluation). Repeating the same method does not remove its bias. `revert_model.py` overwrites the primary checkpoint from backup and is not a default setup step.
 
-Use a positive `--samples` value. If the selected glyphs cannot form every test string, the script lists the missing classes and saves only single-glyph scores. Each run replaces `checkpoints/ablation_benchmark_latest.json` and preserves the archived JSON.
+Use a positive `--samples` value. If the selected glyphs cannot form every test string, the script lists the missing classes and saves only single-glyph scores. Only successful runs replace `checkpoints/ablation_benchmark_latest.json`. Missing, corrupt or incompatible weights return exit code 1. Check the exit code before reading the file. The archive stays intact.
 
 <a id="checks"></a>
 
@@ -68,17 +68,17 @@ python src/test_new_patterns.py
 python -B -m unittest discover -s tests -v
 ```
 
-The scripts cover 12 segmentation cases and 7 constructed probability cases. The final command runs 38 tests with synthetic data and local fixtures. These checks require no camera, released weights or cloud credentials. They do not estimate recognition accuracy.
+The scripts cover 12 segmentation cases and 7 constructed probability cases. The final command runs 44 tests with synthetic data and local fixtures. These checks require no camera, released weights or cloud credentials. They do not estimate recognition accuracy.
 
 | Symptom | Inspect |
 | :--- | :--- |
 | Initialization fails | Supply a compatible HandwrittenCNN checkpoint; missing/corrupt weights stop local initialization rather than producing random predictions. |
 | Wrong text correction | Segmentation order, global height, format detection, out-of-lexicon names. |
-| Dark preview differs from inference | Distinct preprocessing implementations. |
+| Threshold preview looks inverted | The desktop app displays the inverse of the white-on-black mask used for segmentation. Compare the same frozen ROI. |
 | Slow result display | CNN/cloud in one worker, 80 ms polling, actual hardware; no fixed latency. |
 | Fresh training fails | Torch/torchvision versions, scheduler API, downloads, Windows multiprocessing. |
 
-The following command includes 10 [reliability tests](../tests/test_reliability.py) and 6 [downloader tests](../tests/test_checkpoint_download.py). In-memory responses exercise size and hash checks and the handling of existing weights without contacting GitHub.
+The following command includes 12 [reliability tests](../tests/test_reliability.py) and 6 [downloader tests](../tests/test_checkpoint_download.py). In-memory responses exercise size and hash checks and the handling of existing weights without contacting GitHub.
 
 ```powershell
 python -B -m unittest discover -s tests -v

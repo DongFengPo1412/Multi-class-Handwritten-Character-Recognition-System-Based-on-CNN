@@ -13,7 +13,7 @@ corrector = HandwrittenCorrector()
 def predict_with_tta(model, img_tensor, device):
     """
     【算法优化】测试时增强推理
-    通过对单张图进行微小平移/旋转，取 11 次推理的平均概率，极大提升鲁棒性
+    对原图与周围 8 个方向的 1 像素平移图组成的 9 个视图取平均概率。
     """
     batch = []
     # 原始 + 8个方向的微小平移
@@ -83,7 +83,7 @@ def test_display_interactive():
     model = HandwrittenCNN(num_classes=62).to(device)
     try:
         model.load_state_dict(torch.load("checkpoints/emnist_model.pth", map_location=device))
-        print("[+] 权重加载成功！开始执行 S 级算法验证...")
+        print("[+] 权重加载成功！开始单字预测...")
     except:
         print("[-] 错误：找不到模型权重，请确认 checkpoints 目录")
         return
@@ -102,7 +102,7 @@ def test_display_interactive():
 
         plt.figure(figsize=(15, 10))
         plt.suptitle(
-            f"Batch {batch_count} - RTX 4060 TTA & Geometry Corrected Inference\n(Green: Correct | Red: Error | Orange: Ambiguous/Uncertain)",
+            f"Batch {batch_count} - {device} | 9-view TTA & Geometry Corrected Inference\n(Green: Correct | Red: Error | Orange: Ambiguous/Uncertain)",
             fontsize=16)
 
         for i in range(12):

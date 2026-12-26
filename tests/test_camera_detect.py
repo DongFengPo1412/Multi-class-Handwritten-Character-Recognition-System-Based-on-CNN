@@ -9,16 +9,20 @@ import numpy as np
 import torch
 
 import camera_detect as camera
+from desktop_app import OCRDesktopApp
 
 
 class CameraLoopTests(unittest.TestCase):
     def run_loop(self, keys, frames):
-        cap = Mock()
+        cap = self.capture = Mock()
         cap.read.side_effect = frames
+        self.close_windows = Mock()
+        self.shown = []
+        self.closed = []
         views = []
         future = Future()
         future.set_running_or_notify_cancel()  # Simulate a call already in flight.
-        executor = Mock()
+        executor = self.pool = Mock()
         executor.submit.return_value = future
 
         def render(**view):
@@ -32,8 +36,10 @@ class CameraLoopTests(unittest.TestCase):
             return ord(key)
 
         with patch.multiple(camera.cv2, VideoCapture=Mock(return_value=cap),
-                            namedWindow=Mock(), resizeWindow=Mock(), imshow=Mock(),
-                            waitKey=press, destroyAllWindows=Mock()), \
+                            namedWindow=Mock(), resizeWindow=Mock(),
+                            imshow=lambda name, image: self.shown.append((name, cap.read.call_count)),
+                            destroyWindow=self.closed.append, waitKey=press,
+                            destroyAllWindows=self.close_windows), \
              patch.multiple(camera, scan_cameras=lambda: [0, 1], render_dashboard=render,
                             create_cloud_ocr=lambda: (Mock(), True, "enabled"),
                             ThreadPoolExecutor=Mock(return_value=executor), HandwrittenCNN=Mock(),
@@ -42,6 +48,57 @@ class CameraLoopTests(unittest.TestCase):
              patch.object(torch, "load", return_value={}):
             camera.main()
         return views, executor
+
+    def test_both_scanners_skip_open_or_read_errors_and_release_each_handle(self):
+        frame = np.zeros((32, 32, 3), np.uint8)
+        for scan in (OCRDesktopApp.scan_cameras, camera.scan_cameras):
+            with self.subTest(scan=scan):
+                failed, valid, closed = Mock(), Mock(), Mock()
+                failed.read.side_effect = cv2.error("disconnected")
+                valid.read.return_value = True, frame
+                closed.isOpened.return_value = False
+                with patch.object(cv2, "VideoCapture",
+                                  side_effect=[failed, valid, closed, OSError("busy")]):
+                    self.assertEqual(scan(4), [1])
+                for cap in (failed, valid, closed):
+                    cap.release.assert_called_once()
+
+    def test_unavailable_camera_and_setup_failure_leave_a_retry_path(self):
+        with patch.object(cv2, "VideoCapture", side_effect=RuntimeError("busy")):
+            self.assertEqual(OCRDesktopApp.scan_cameras(), [0])
+            self.assertEqual(camera.scan_cameras(), [])
+            self.assertIsNone(OCRDesktopApp.open_camera(0))
+        cap = Mock()
+        cap.set.side_effect = cv2.error("setup failed")
+        with patch.object(cv2, "VideoCapture", return_value=cap):
+            self.assertIsNone(OCRDesktopApp.open_camera(0))
+        cap.release.assert_called_once()
+
+    def test_read_error_allows_retry_then_quit(self):
+        views, executor = self.run_loop(iter("xq"), [
+            cv2.error("unplugged"), (True, np.zeros((128, 128, 3), np.uint8)),
+        ])
+        self.assertEqual(len(views), 1)
+        self.assertEqual(self.capture.release.call_count, 2)
+        self.close_windows.assert_called_once()
+        executor.shutdown.assert_called_once_with(wait=False, cancel_futures=True)
+
+    def test_unexpected_failure_also_releases_resources(self):
+        with self.assertRaisesRegex(ValueError, "unexpected"):
+            self.run_loop(iter(""), [ValueError("unexpected")])
+        self.capture.release.assert_called_once()
+        self.pool.shutdown.assert_called_once_with(wait=False, cancel_futures=True)
+        self.close_windows.assert_called_once()
+
+    def test_empty_recognition_clears_previous_debug_segments(self):
+        blank = np.full((240, 320, 3), 255, np.uint8)
+        text = blank.copy()
+        cv2.putText(text, "r", (80, 100), cv2.FONT_HERSHEY_SIMPLEX, 2, (0, 0, 0), 4)
+        self.run_loop(iter("d  q"), [(True, text)] * 2 + [(True, blank)] * 2)
+        self.assertIn(("Debug: Segments", 2), self.shown)
+        self.assertIn("Debug: Segments", self.closed)
+        self.assertNotIn("AI Vision Debug", self.closed)
+        self.assertNotIn(("Debug: Segments", 4), self.shown)
 
     def test_switch_and_disable_discard_late_cloud_result(self):
         frame = np.full((240, 320, 3), 255, np.uint8)

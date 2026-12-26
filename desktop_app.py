@@ -9,6 +9,7 @@ import numpy as np
 from PIL import Image, ImageTk
 
 from src.baidu_ocr import BaiduOCRClient, BaiduOCRUnavailable
+from src.camera_io import available_cameras, open_camera as open_capture, read_frame, release_camera
 from src.local_ocr import LocalOCRRecognizer, binarize_roi
 
 
@@ -137,22 +138,11 @@ class OCRDesktopApp:
 
     @staticmethod
     def scan_cameras(max_index=4):
-        indices = []
-        for index in range(max_index):
-            capture = cv2.VideoCapture(index)
-            if capture.isOpened():
-                ok, _ = capture.read()
-                if ok:
-                    indices.append(index)
-            capture.release()
-        return indices or [0]
+        return available_cameras(max_index) or [0]
 
     @staticmethod
     def open_camera(index):
-        capture = cv2.VideoCapture(index)
-        capture.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
-        capture.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
-        return capture
+        return open_capture(index, size=(1280, 720))
 
     def build_ui(self):
         header = tk.Frame(self.root, bg=COLORS["background"])
@@ -444,12 +434,8 @@ class OCRDesktopApp:
         if self.closed:
             return
         if not self.frozen:
-            try:
-                ok, frame = self.capture.read()
-            except (cv2.error, OSError, RuntimeError):
-                ok, frame = False, None
-            if (ok and isinstance(frame, np.ndarray) and frame.ndim == 3
-                    and frame.shape[2] == 3 and min(frame.shape[:2]) >= 2):
+            frame = read_frame(self.capture)
+            if frame is not None:
                 if self.camera_unavailable:
                     self.status_badge.configure(text="LIVE", bg=COLORS["green"])
                     self.camera_unavailable = False
@@ -650,7 +636,7 @@ class OCRDesktopApp:
         if self.frozen:
             self.unfreeze()
         self.current_frame = self.current_roi = None
-        self.capture.release()
+        release_camera(self.capture)
         self.camera_position = (self.camera_position + 1) % len(self.camera_indices)
         index = self.camera_indices[self.camera_position]
         self.capture = self.open_camera(index)
@@ -659,7 +645,7 @@ class OCRDesktopApp:
     def close(self):
         self.closed = True
         self.cancel_frame()
-        self.capture.release()
+        release_camera(self.capture)
         self.executor.shutdown(wait=False, cancel_futures=True)
         self.root.destroy()
 

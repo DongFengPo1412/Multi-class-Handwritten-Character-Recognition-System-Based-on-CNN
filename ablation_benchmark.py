@@ -124,14 +124,14 @@ def run_ablation(test_samples=5000, device_str='cuda'):
     model = HandwrittenCNN(num_classes=62).to(device)
     model_path = os.path.join(os.path.dirname(__file__), "checkpoints", "emnist_model.pth")
     if not os.path.exists(model_path):
-        print(f"[-] Error: Checkpoint not found at {model_path}")
+        print(f"[-] Error: Checkpoint not found at {model_path}", file=sys.stderr)
         return
 
     try:
         model.load_state_dict(torch.load(model_path, map_location=device, weights_only=True))
         print(f"[+] Loaded weights successfully: {model_path}")
     except Exception as e:
-        print(f"[-] Failed loading weights: {e}")
+        print(f"[-] Failed loading weights: {e}", file=sys.stderr)
         return
     model.eval()
 
@@ -321,4 +321,5 @@ if __name__ == "__main__":
 
     if args.samples <= 0:
         parser.error("--samples must be a positive integer")
-    run_ablation(test_samples=args.samples, device_str=args.device)
+    if run_ablation(test_samples=args.samples, device_str=args.device) is None:
+        sys.exit(1)
