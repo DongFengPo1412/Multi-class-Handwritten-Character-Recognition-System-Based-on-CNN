@@ -36,7 +36,7 @@ Tkinter/display and a camera are needed for the workbench. Training/prediction r
 
 ## Workbench and optional cloud reference
 
-Run `python desktop_app.py` from the repository root and confirm successful CNN loading in the console. Camera indices 0–3 are scanned, falling back to 0. Place text in the central square ROI; Space recognizes/resumes, Enter/Esc resumes, C switches cameras, B toggles cloud, Q quits. Before retrying, check the camera connection and press C to reopen the next listed device. With only one index, C retries it.
+Run `python desktop_app.py` from the repository root and confirm successful CNN loading in the console. Camera indices 0–3 are scanned, falling back to 0. Place text in the central square ROI; Space recognizes/resumes, Enter/Esc resumes, C switches cameras, B toggles cloud, Q quits. Before retrying, check the camera connection and press C to reopen the next listed device. With only one index, C retries it. Space on a focused button activates that button only.
 
 Configure cloud credentials through `BAIDU_OCR_API_KEY`/`BAIDU_OCR_SECRET_KEY` or ignored `baiduocr/key.txt`; see [key.example.txt](../baiduocr/key.example.txt). With credentials, initialization requests a token, and enabled recognition uploads JPEG/Base64 ROI data to Baidu. Local processing works without credentials. Never commit keys.
 
@@ -68,7 +68,7 @@ python src/test_new_patterns.py
 python -B -m unittest discover -s tests -v
 ```
 
-The scripts cover 12 segmentation cases and 7 constructed probability cases. The final command runs 44 tests with synthetic data and local fixtures. These checks require no camera, released weights or cloud credentials. They do not estimate recognition accuracy.
+The scripts cover 12 segmentation cases and 7 constructed probability cases. The final command runs 46 tests with synthetic data and local fixtures. These checks require no camera, released weights or cloud credentials. They do not estimate recognition accuracy.
 
 | Symptom | Inspect |
 | :--- | :--- |

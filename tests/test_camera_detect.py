@@ -1,4 +1,5 @@
-"""Exercise the legacy OpenCV loop without a camera, credentials or network."""
+"""Exercise desktop controls and the OpenCV loop without a camera or network."""
+import tkinter as tk
 import unittest
 from concurrent.futures import Future
 from types import SimpleNamespace
@@ -10,6 +11,41 @@ import torch
 
 import camera_detect as camera
 from desktop_app import OCRDesktopApp
+
+
+class DesktopShortcutTests(unittest.TestCase):
+    def setUp(self):
+        self.app = OCRDesktopApp.__new__(OCRDesktopApp)
+        bindings = {}
+        self.app.root = SimpleNamespace(bind=bindings.__setitem__)
+        self.app.bind_keys()
+        self.space = bindings["<space>"]
+        self.app.frozen = self.app.baidu_enabled = False
+        self.app.current_roi = np.zeros((20, 20), np.uint8)
+        self.app.pending = None
+        self.app.executor = Mock()
+        self.app.add_log, self.app.status_badge = Mock(), Mock()
+        self.app.recognize_button = Mock(spec=tk.Button)
+
+    def test_space_on_button_only_invokes_the_button_command(self):
+        # Tk invokes the focused button after the window's Space binding returns.
+        self.space(SimpleNamespace(widget=Mock(spec=tk.Button)))  # e.g. Switch Camera
+        self.space(SimpleNamespace(widget=self.app.recognize_button))
+        self.app.executor.submit.assert_not_called()
+        self.app.start_recognition()  # delayed Recognize button command
+        self.app.executor.submit.assert_called_once()
+        self.assertTrue(self.app.frozen)
+        self.assertIs(self.app.pending, self.app.executor.submit.return_value)
+
+    def test_space_outside_buttons_recognizes_and_resumes(self):
+        event = SimpleNamespace(widget=Mock(spec=tk.Label))
+        self.space(event)
+        self.app.executor.submit.assert_called_once()
+        self.assertTrue(self.app.frozen)
+        self.space(event)
+        self.assertFalse(self.app.frozen)
+        self.assertIsNone(self.app.pending)
+        self.app.executor.submit.return_value.cancel.assert_called_once()
 
 
 class CameraLoopTests(unittest.TestCase):

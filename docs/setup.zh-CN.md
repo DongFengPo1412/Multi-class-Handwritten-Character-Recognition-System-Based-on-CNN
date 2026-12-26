@@ -36,7 +36,7 @@ python -m pip install -r requirements.txt
 
 ## 工作台与可选云参考
 
-在仓库根目录启动`python desktop_app.py`，确认控制台显示CNN权重成功加载。摄像头扫描0–3，回退0，请核对实际设备。将内容放入中心方形ROI后按Space；可用Enter/Esc恢复，C换相机，B切换云参考，Q退出。设备恢复连接后，按 C 打开列表中的下一台相机。列表只有一个索引时，按 C 会重试该设备。
+在仓库根目录启动`python desktop_app.py`，确认控制台显示CNN权重成功加载。摄像头扫描0–3，回退0，请核对实际设备。将内容放入中心方形ROI后按Space；可用Enter/Esc恢复，C换相机，B切换云参考，Q退出。设备恢复连接后，按 C 打开列表中的下一台相机。列表只有一个索引时，按 C 会重试该设备。按钮获得焦点时，空格只触发该按钮。
 
 云端可通过`BAIDU_OCR_API_KEY`和`BAIDU_OCR_SECRET_KEY`环境变量，或忽略跟踪的`baiduocr/key.txt`配置；参照[key.example.txt](../baiduocr/key.example.txt)。有凭证时初始化会请求token；启用后ROI经JPEG/Base64发送百度服务。无凭证则本地路径仍可用。不要把密钥写入文档或提交。
 
@@ -68,7 +68,7 @@ python src/test_new_patterns.py
 python -B -m unittest discover -s tests -v
 ```
 
-两个脚本分别覆盖 12 项分割检查和 7 组构造概率用例。最后一条命令使用合成数据和本地测试样本运行 44 项测试。检查无需相机、发布权重或云凭证，不用于估算识别准确率。
+两个脚本分别覆盖 12 项分割检查和 7 组构造概率用例。最后一条命令使用合成数据和本地测试样本运行 46 项测试。检查无需相机、发布权重或云凭证，不用于估算识别准确率。
 
 | 现象 | 核对 |
 | :--- | :--- |

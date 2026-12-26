@@ -346,8 +346,13 @@ class OCRDesktopApp:
         )
         footer.pack(fill="x")
 
+    def on_space(self, event):
+        # Tk already dispatches Space to the focused button, sometimes after a delay.
+        if not isinstance(event.widget, (tk.Button, ttk.Button)):
+            self.start_recognition()
+
     def bind_keys(self):
-        self.root.bind("<space>", lambda _event: self.start_recognition())
+        self.root.bind("<space>", self.on_space)
         self.root.bind("b", lambda _event: self.toggle_baidu())
         self.root.bind("c", lambda _event: self.switch_camera())
         self.root.bind("<Return>", lambda _event: self.unfreeze() if self.frozen else None)
