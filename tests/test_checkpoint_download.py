@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tools.download_checkpoint import download
@@ -33,6 +34,32 @@ class CheckpointDownloadTests(unittest.TestCase):
     def test_verified_bytes_installed(self):
         self.run_download(b"data")
         self.assertEqual(self.target.read_bytes(), b"data")
+
+    def test_interrupted_copy_can_be_retried(self):
+        def interrupt(source, output):
+            output.write(source.read(1))
+            raise OSError("interrupted")
+
+        with patch("shutil.copyfileobj", side_effect=interrupt), self.assertRaises(OSError):
+            self.run_download(b"data")
+        self.assertFalse(self.target.exists())
+        self.assertEqual(list(self.directory.glob("*.tmp")), [])
+        self.run_download(b"data")
+        self.assertEqual(self.target.read_bytes(), b"data")
+
+    def test_short_copy_is_never_published(self):
+        with patch("shutil.copyfileobj"), self.assertRaises(ValueError):
+            self.run_download(b"data")
+        self.assertFalse(self.target.exists())
+
+    def test_target_created_during_download_is_preserved(self):
+        def race(source, output):
+            output.write(source.read())
+            self.target.write_bytes(b"keep")
+
+        with patch("shutil.copyfileobj", side_effect=race), self.assertRaises(FileExistsError):
+            self.run_download(b"data")
+        self.assertEqual(self.target.read_bytes(), b"keep")
 
     def test_bad_hash_does_not_install(self):
         with self.assertRaises(ValueError): self.run_download(b"xxxx")

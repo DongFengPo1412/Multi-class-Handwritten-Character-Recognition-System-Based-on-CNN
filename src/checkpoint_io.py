@@ -9,11 +9,16 @@ import torch
 from src.model import HandwrittenCNN
 
 
-def _validate(path):
+def checked_output(values):
+    """Reject invalid scores before classification, including inference overflow."""
+    if not torch.isfinite(values).all():
+        raise FloatingPointError("Non-finite CNN output")
+    return values
+
+
+def load_weights(model, path):
+    """Validate the same CPU tensors that will be copied to the target device."""
     state = torch.load(path, map_location="cpu", weights_only=True)
-    # Initializing the reference network must not change the training sequence.
-    with torch.random.fork_rng(devices=[]):
-        model = HandwrittenCNN(num_classes=62)
     expected = model.state_dict()
     if not isinstance(state, dict) or state.keys() != expected.keys():
         raise ValueError("Unexpected checkpoint keys")
@@ -22,10 +27,18 @@ def _validate(path):
         if (not isinstance(tensor, torch.Tensor) or tensor.shape != reference.shape
                 or tensor.dtype != reference.dtype):
             raise ValueError(f"Invalid checkpoint tensor: {name}")
-    model.load_state_dict(state, strict=True)
-    for name, tensor in model.state_dict().items():
         if tensor.is_floating_point() and not torch.isfinite(tensor).all():
             raise ValueError(f"Non-finite checkpoint tensor: {name}")
+        if name.endswith(".running_var") and (tensor < 0).any():
+            raise ValueError(f"Negative running variance: {name}")
+    model.load_state_dict(state, strict=True)
+
+
+def _validate(path):
+    # Initializing the reference network must not change the training sequence.
+    with torch.random.fork_rng(devices=[]):
+        model = HandwrittenCNN(num_classes=62)
+    load_weights(model, path)
 
 
 def _publish(destination, write):

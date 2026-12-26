@@ -4,6 +4,7 @@ import torch
 import torch.nn.functional as F
 from pathlib import Path
 
+from src.checkpoint_io import checked_output, load_weights
 from src.model import HandwrittenCNN
 from src.utils import label_map
 from src.corrector import HandwrittenCorrector
@@ -69,10 +70,10 @@ def predict_with_tta(model, img_tensor, device):
     with torch.no_grad():
         if device.type == 'cuda':
             with torch.amp.autocast('cuda'):
-                output = model(batch_tensor)
+                output = checked_output(model(batch_tensor))
                 probs = F.softmax(output, dim=1)
         else:
-            output = model(batch_tensor)
+            output = checked_output(model(batch_tensor))
             probs = F.softmax(output, dim=1)
 
     return probs.mean(dim=0, keepdim=True)
@@ -682,7 +683,7 @@ class LocalOCRRecognizer:
         self.device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
         self.model = HandwrittenCNN(num_classes=62).to(self.device)
         try:
-            self.model.load_state_dict(torch.load(weights_path, map_location=self.device, weights_only=True))
+            load_weights(self.model, weights_path)
             print(f"[+] LocalOCRRecognizer: Loaded CNN weights from {weights_path}.")
         except Exception as e:
             raise RuntimeError(f"Cannot load compatible CNN checkpoint: {weights_path}") from e
@@ -698,12 +699,12 @@ class LocalOCRRecognizer:
                 dummy = torch.zeros(1, 1, 28, 28).to(self.device)
                 if self.device.type == 'cuda':
                     with torch.amp.autocast('cuda'):
-                        self.model(dummy)
+                        checked_output(self.model(dummy))
                 else:
-                    self.model(dummy)
+                    checked_output(self.model(dummy))
             print("[+] LocalOCRRecognizer: Model warmup completed successfully.")
         except Exception as e:
-            print(f"[-] LocalOCRRecognizer: Model warmup failed: {e}")
+            raise RuntimeError(f"CNN warmup failed: {e}") from e
 
     def recognize(self, roi: np.ndarray) -> LocalOCRResult:
         box_size = roi.shape[0]
@@ -774,7 +775,7 @@ class LocalOCRRecognizer:
                     img_t = (img_t - 0.1736) / 0.3317
                     
                     avg_prob = predict_with_tta(self.model, img_t, self.device)
-                    prob_vec = avg_prob.squeeze(0)
+                    prob_vec = checked_output(avg_prob).squeeze(0)
                     
                     ar = cw / float(ch)
                     rh = ch / float(max_h)

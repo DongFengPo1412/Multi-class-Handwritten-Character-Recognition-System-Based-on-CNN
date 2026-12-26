@@ -33,12 +33,19 @@ class BenchmarkTests(unittest.TestCase):
             path = folder / "emnist_model.pth"
             latest = folder / "ablation_benchmark_latest.json"
             latest.write_bytes(b"previous")
-            for failure in ("missing", "corrupt", "incompatible"):
+            for failure in ("missing", "corrupt", "incompatible", "nan", "negative_variance"):
                 with self.subTest(failure=failure):
                     if failure == "corrupt":
                         path.write_bytes(b"invalid")
                     elif failure == "incompatible":
                         torch.save({"wrong": torch.ones(1)}, path)
+                    elif failure in ("nan", "negative_variance"):
+                        state = benchmark.HandwrittenCNN().state_dict()
+                        if failure == "nan":
+                            state["fc2.bias"][0] = float("nan")
+                        else:
+                            state["bn1.running_var"][0] = -1
+                        torch.save(state, path)
                     err = io.StringIO()
                     with patch("sys.argv", [str(script), "--device", "cpu"]), \
                             patch("src.utils.get_dataloaders") as data, \
@@ -49,6 +56,40 @@ class BenchmarkTests(unittest.TestCase):
                     self.assertTrue(err.getvalue())
                     data.assert_not_called()
                     self.assertEqual(latest.read_bytes(), b"previous")
+
+    def test_invalid_scores_leave_previous_report_intact(self):
+        model = benchmark.HandwrittenCNN()
+        dataset = TensorDataset(torch.zeros(1, 1, 28, 28), torch.zeros(1, dtype=torch.long))
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "checkpoints"
+            folder.mkdir()
+            torch.save(model.state_dict(), folder / "emnist_model.pth")
+            latest = folder / "ablation_benchmark_latest.json"
+            latest.write_bytes(b"original")
+            with patch.object(benchmark, "__file__", str(Path(tmp) / "ablation_benchmark.py")), \
+                    patch.object(benchmark, "get_dataloaders",
+                                 return_value=(None, None, SimpleNamespace(dataset=dataset))), \
+                    patch.object(benchmark.HandwrittenCNN, "forward",
+                                 return_value=torch.full((1, 62), float("nan"))), \
+                    self.assertRaises(FloatingPointError):
+                benchmark.run_ablation(1, "cpu")
+            self.assertEqual(latest.read_bytes(), b"original")
+
+    def test_interrupted_or_incomplete_report_is_not_published(self):
+        for error in (True, False):
+            def partial(report, stream, **kwargs):
+                stream.write('{"new":')
+                if error:
+                    raise OSError("interrupted")
+
+            with self.subTest(error=error), TemporaryDirectory() as tmp:
+                latest = Path(tmp) / "ablation_benchmark_latest.json"
+                latest.write_bytes(b"previous")
+                with patch.object(json, "dump", side_effect=partial), \
+                        self.assertRaises(OSError if error else json.JSONDecodeError):
+                    benchmark.save_results(Path(tmp) / "model.pth", {})
+                self.assertEqual(latest.read_bytes(), b"previous")
+                self.assertEqual(list(Path(tmp).iterdir()), [latest])
 
     def test_exact_and_case_insensitive_scores_have_the_same_denominator(self):
         scores = benchmark.score_sequences([("aB", "AB"), ("000", "000")])
@@ -62,6 +103,7 @@ class BenchmarkTests(unittest.TestCase):
         glyphs = TensorDataset(torch.zeros(62, 1, 28, 28), torch.arange(62))
         model = Mock(side_effect=lambda x: torch.zeros(len(x), 62))
         model.to.return_value = model
+        model.state_dict.return_value = {}
         loader = SimpleNamespace(dataset=glyphs)
         log = io.StringIO()
         with TemporaryDirectory() as d:

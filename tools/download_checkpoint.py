@@ -55,8 +55,21 @@ def download(manifest, destination, cache_dir, opener=urlopen):
     if received != size or checksum(source) != expected:
         raise ValueError("Checkpoint size/SHA-256 mismatch; destination was not changed")
     destination.parent.mkdir(parents=True, exist_ok=True)
-    with destination.open("xb") as output, source.open("rb") as input_stream:
-        shutil.copyfileobj(input_stream, output)
+    # Stage on the destination volume. Never publish over a user's checkpoint,
+    # including one created while the download was in progress.
+    fd, name = tempfile.mkstemp(dir=destination.parent, suffix=".tmp")
+    staged = Path(name)
+    try:
+        with os.fdopen(fd, "wb") as output, source.open("rb") as input_stream:
+            shutil.copyfileobj(input_stream, output)
+        if staged.stat().st_size != size or checksum(staged) != expected:
+            raise ValueError("Incomplete checkpoint copy")
+        if os.name == "nt":
+            os.rename(staged, destination)  # Windows fails if the target exists.
+        else:
+            os.link(staged, destination)  # POSIX rename would overwrite the target.
+    finally:
+        staged.unlink(missing_ok=True)
     return destination
 
 

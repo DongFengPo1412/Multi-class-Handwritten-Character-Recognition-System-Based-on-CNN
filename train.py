@@ -2,7 +2,7 @@ import sys
 import io
 import torch
 import torch.optim as optim
-from src.checkpoint_io import copy_weights, save_weights
+from src.checkpoint_io import checked_output, copy_weights, load_weights, save_weights
 from src.model import HandwrittenCNN
 from src.utils import get_dataloaders, label_map
 import os
@@ -102,13 +102,13 @@ def train(seed=42):
 
             if use_cuda:
                 with torch.amp.autocast('cuda'):
-                    output = model(data)
+                    output = checked_output(model(data))
                     loss = criterion(output, target)
                 scaler.scale(loss).backward()
                 scaler.step(optimizer)
                 scaler.update()
             else:
-                output = model(data)
+                output = checked_output(model(data))
                 loss = criterion(output, target)
                 loss.backward()
                 optimizer.step()
@@ -130,7 +130,7 @@ def train(seed=42):
         with torch.no_grad():
             for data, target in val_loader:
                 data, target = data.to(device), target.to(device)
-                output = model(data)
+                output = checked_output(model(data))
                 val_loss += criterion(output, target).item()
                 pred = output.argmax(dim=1)
                 val_correct += pred.eq(target).sum().item()
@@ -201,7 +201,7 @@ def train(seed=42):
     # 7. 最终大考：在完全没见过的测试集上评估
     print("\n" + "=" * 30)
     print("[Test] 训练结束，开始最终测试集评估...")
-    model.load_state_dict(torch.load("checkpoints/emnist_model.pth", map_location=device, weights_only=True))
+    load_weights(model, "checkpoints/emnist_model.pth")
     model.eval()
     test_correct = 0
     
@@ -214,7 +214,7 @@ def train(seed=42):
         with torch.no_grad():
             for data, target in test_loader:
                 data, target = data.to(device), target.to(device)
-                output = model(data)
+                output = checked_output(model(data))
                 pred = output.argmax(dim=1)
                 test_correct += pred.eq(target).sum().item()
                 
@@ -239,6 +239,8 @@ def train(seed=42):
         plt.savefig(cm_path, dpi=300, bbox_inches='tight')
         plt.close()
         print(f"[Matrix Saved] 已成功生成混淆矩阵图：{cm_path} (可直接用于报告和PPT！)")
+    except FloatingPointError:
+        raise
     except Exception as e:
         print(f"[-] 生成混淆矩阵失败: {e}")
         # Fallback evaluation
@@ -246,7 +248,7 @@ def train(seed=42):
         with torch.no_grad():
             for data, target in test_loader:
                 data, target = data.to(device), target.to(device)
-                output = model(data)
+                output = checked_output(model(data))
                 pred = output.argmax(dim=1)
                 test_correct += pred.eq(target).sum().item()
 

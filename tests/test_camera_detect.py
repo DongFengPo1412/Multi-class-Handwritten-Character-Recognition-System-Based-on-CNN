@@ -124,7 +124,7 @@ class CameraLoopTests(unittest.TestCase):
                             ThreadPoolExecutor=Mock(return_value=executor), HandwrittenCNN=Mock(),
                             predict_with_tta=lambda *_: torch.ones(1, 62) / 62,
                             corrector=Mock(decode_sequence=Mock(return_value=("r", "r", "text")))), \
-             patch.object(torch, "load", return_value={}):
+             patch.object(camera, "load_weights"):
             camera.main()
         return views, executor
 

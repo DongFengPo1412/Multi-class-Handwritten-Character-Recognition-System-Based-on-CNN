@@ -15,12 +15,14 @@ import time
 import random
 import argparse
 import json
+import tempfile
 
 import numpy as np
 import torch
 import torch.nn.functional as F
 from torch.utils.data import DataLoader, Subset
 
+from src.checkpoint_io import checked_output, load_weights
 from src.model import HandwrittenCNN
 from src.utils import get_dataloaders, label_map
 from src.corrector import HandwrittenCorrector
@@ -53,8 +55,19 @@ def score_sequences(pairs):
 def save_results(model_path, report):
     # The original JSON is cited by the historical notes and uses different metrics.
     path = os.path.join(os.path.dirname(model_path), "ablation_benchmark_latest.json")
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(report, f, indent=2, ensure_ascii=False)
+    staged = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", dir=os.path.dirname(path),
+                                         encoding="utf-8", delete=False) as f:
+            staged = f.name
+            json.dump(report, f, indent=2, ensure_ascii=False, allow_nan=False)
+        with open(staged, encoding="utf-8") as f:
+            json.load(f)
+        os.replace(staged, path)
+        staged = None
+    finally:
+        if staged is not None:
+            os.unlink(staged)
     print(f"Results saved to {path}")
 
 
@@ -87,10 +100,10 @@ def predict_tta_batch(model, img_batch, device):
     with torch.no_grad():
         if device.type == 'cuda':
             with torch.amp.autocast('cuda'):
-                logits = model(cat_tensor)
+                logits = checked_output(model(cat_tensor))
                 probs = F.softmax(logits, dim=1)
         else:
-            logits = model(cat_tensor)
+            logits = checked_output(model(cat_tensor))
             probs = F.softmax(logits, dim=1)
 
     # Reshape and mean across 11 variants: (11, b, num_classes) -> (b, num_classes)
@@ -128,7 +141,7 @@ def run_ablation(test_samples=5000, device_str='cuda'):
         return
 
     try:
-        model.load_state_dict(torch.load(model_path, map_location=device, weights_only=True))
+        load_weights(model, model_path)
         print(f"[+] Loaded weights successfully: {model_path}")
     except Exception as e:
         print(f"[-] Failed loading weights: {e}", file=sys.stderr)
@@ -160,18 +173,18 @@ def run_ablation(test_samples=5000, device_str='cuda'):
 
             # M1: Unaligned baseline (simulate off-center pen stroke)
             data_unaligned = shift_image_random(data, rng, max_shift=2)
-            out_m1 = model(data_unaligned)
+            out_m1 = checked_output(model(data_unaligned))
             pred_m1 = out_m1.argmax(dim=1)
             correct_m1 += (pred_m1 == target).sum().item()
 
             # M2: Standard dataset transform, no extra alignment
-            out_m2 = model(data)
+            out_m2 = checked_output(model(data))
             pred_m2 = out_m2.argmax(dim=1)
             correct_m2 += (pred_m2 == target).sum().item()
 
             # M3: TTA on the same dataset input
             probs_m3 = predict_tta_batch(model, data, device)
-            pred_m3 = probs_m3.argmax(dim=1)
+            pred_m3 = checked_output(probs_m3).argmax(dim=1)
             correct_m3 += (pred_m3 == target).sum().item()
 
             if (batch_idx + 1) % 10 == 0 or total_chars >= len(indices):
@@ -264,14 +277,14 @@ def run_ablation(test_samples=5000, device_str='cuda'):
         pred_m1_chars = []
         for img in word_imgs_unaligned:
             with torch.no_grad():
-                pred_m1_chars.append(label_map[model(img).argmax(dim=1).item()])
+                pred_m1_chars.append(label_map[checked_output(model(img)).argmax(dim=1).item()])
         predictions["M1"].append((word, "".join(pred_m1_chars)))
 
         # M2: Dataset input, single pass
         pred_m2_chars = []
         for img in word_imgs:
             with torch.no_grad():
-                pred_m2_chars.append(label_map[model(img).argmax(dim=1).item()])
+                pred_m2_chars.append(label_map[checked_output(model(img)).argmax(dim=1).item()])
         predictions["M2"].append((word, "".join(pred_m2_chars)))
 
         # M3: TTA probabilities
@@ -280,13 +293,13 @@ def run_ablation(test_samples=5000, device_str='cuda'):
         for img in word_imgs:
             probs = predict_tta_batch(model, img, device)
             tta_probs_list.append(probs.squeeze(0))
-            pred_m3_chars.append(label_map[probs.argmax(dim=1).item()])
+            pred_m3_chars.append(label_map[checked_output(probs).argmax(dim=1).item()])
         predictions["M3"].append((word, "".join(pred_m3_chars)))
 
         # M4: Geometry Adjusted (Aspect ratio + relative height without lexicon)
         ctx = "numeric" if is_numeric else "alpha"
         geo_probs = corrector.apply_geometry_corrections(tta_probs_list, aspect_ratios, relative_heights, ctx)
-        pred_m4_chars = [label_map[p.argmax().item()] for p in geo_probs]
+        pred_m4_chars = [label_map[checked_output(p).argmax().item()] for p in geo_probs]
         predictions["M4"].append((word, "".join(pred_m4_chars)))
 
         # M5: Keep the deployed correction rules, including numeric protection.
@@ -321,5 +334,9 @@ if __name__ == "__main__":
 
     if args.samples <= 0:
         parser.error("--samples must be a positive integer")
-    if run_ablation(test_samples=args.samples, device_str=args.device) is None:
+    try:
+        result = run_ablation(test_samples=args.samples, device_str=args.device)
+    except FloatingPointError as exc:
+        sys.exit(f"Benchmark stopped: {exc}")
+    if result is None:
         sys.exit(1)

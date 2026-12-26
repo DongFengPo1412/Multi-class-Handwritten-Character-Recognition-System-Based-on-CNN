@@ -12,6 +12,7 @@ import torch
 import revert_model
 from src.checkpoint_io import copy_weights, save_weights
 from src.model import HandwrittenCNN
+from src.local_ocr import LocalOCRRecognizer, predict_with_tta
 import train
 
 
@@ -56,6 +57,28 @@ class CheckpointTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 save_weights(bad, self.main)
             self.assertEqual(self.main.read_bytes(), self.original)
+
+    def test_invalid_numbers_are_rejected_on_save_and_desktop_load(self):
+        for key, value in (("fc2.bias", float("nan")), ("bn1.running_var", -1.0)):
+            with self.subTest(key=key):
+                bad = {**self.state, key: self.state[key].clone()}
+                bad[key][0] = value
+                with self.assertRaises(ValueError):
+                    save_weights(bad, self.main)
+                self.assertEqual(self.original, self.main.read_bytes())
+                torch.save(bad, self.backup)
+                with self.assertRaises(RuntimeError):
+                    LocalOCRRecognizer(self.backup, device="cpu", warmup=False)
+
+    def test_invalid_output_stops_warmup_and_prediction(self):
+        def overflow(batch):
+            return torch.full((len(batch), 62), float("inf"))
+
+        with patch.object(HandwrittenCNN, "forward", side_effect=overflow):
+            with self.assertRaisesRegex(RuntimeError, "warmup"):
+                LocalOCRRecognizer(self.main, device="cpu")
+        with self.assertRaises(FloatingPointError):
+            predict_with_tta(overflow, torch.zeros(1, 1, 28, 28), torch.device("cpu"))
 
     def test_replace_failure_preserves_destination_and_cleans_up(self):
         self.backup.write_bytes(b"previous")

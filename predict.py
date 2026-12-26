@@ -3,6 +3,7 @@ import torch.nn.functional as F
 import matplotlib.pyplot as plt
 import numpy as np
 import random
+from src.checkpoint_io import checked_output, load_weights
 from src.model import HandwrittenCNN
 from src.utils import get_dataloaders, label_map
 from src.corrector import HandwrittenCorrector
@@ -27,10 +28,10 @@ def predict_with_tta(model, img_tensor, device):
     with torch.no_grad():
         if device.type == 'cuda':
             with torch.amp.autocast('cuda'):
-                output = model(batch_tensor)
+                output = checked_output(model(batch_tensor))
                 probs = F.softmax(output, dim=1)
         else:
-            output = model(batch_tensor)
+            output = checked_output(model(batch_tensor))
             probs = F.softmax(output, dim=1)
 
     # 返回平均概率分布
@@ -76,19 +77,14 @@ def test_display_interactive():
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"[*] 验证系统启动 | 硬件加速: {device}")
 
+    model = HandwrittenCNN(num_classes=62).to(device)
+    load_weights(model, "checkpoints/emnist_model.pth")
+    model.eval()
+    print("[+] 权重加载成功！开始单字预测...")
+
     # 获取测试集数据 (建议 num_workers=0 避免 Windows 崩溃)
     _, _, test_loader = get_dataloaders(batch_size=12)
     data_iter = iter(test_loader)
-
-    model = HandwrittenCNN(num_classes=62).to(device)
-    try:
-        model.load_state_dict(torch.load("checkpoints/emnist_model.pth", map_location=device))
-        print("[+] 权重加载成功！开始单字预测...")
-    except:
-        print("[-] 错误：找不到模型权重，请确认 checkpoints 目录")
-        return
-
-    model.eval()
 
     batch_count = 0
     while True:
@@ -144,10 +140,7 @@ def run_simulated_lexicon_test():
     """
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model = HandwrittenCNN(num_classes=62).to(device)
-    try:
-        model.load_state_dict(torch.load("checkpoints/emnist_model.pth", map_location=device))
-    except:
-        return # 静默退出
+    load_weights(model, "checkpoints/emnist_model.pth")
     model.eval()
 
     _, _, test_loader = get_dataloaders(batch_size=500)

@@ -2,6 +2,7 @@ import cv2
 import torch
 import numpy as np
 import torch.nn.functional as F
+from src.checkpoint_io import checked_output, load_weights
 from src.model import HandwrittenCNN
 from src.utils import label_map
 from src.corrector import HandwrittenCorrector
@@ -82,10 +83,10 @@ def predict_with_tta(model, img_tensor, device):
     with torch.no_grad():
         if device.type == 'cuda':
             with torch.amp.autocast('cuda'):  # 开启 RTX 4060 混合精度推理
-                output = model(batch_tensor)
+                output = checked_output(model(batch_tensor))
                 probs = F.softmax(output, dim=1)
         else:
-            output = model(batch_tensor)
+            output = checked_output(model(batch_tensor))
             probs = F.softmax(output, dim=1)
 
     return probs.mean(dim=0, keepdim=True)
@@ -450,11 +451,10 @@ def main():
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model = HandwrittenCNN(num_classes=62).to(device)
     try:
-        model.load_state_dict(torch.load("checkpoints/emnist_model.pth", map_location=device))
+        load_weights(model, "checkpoints/emnist_model.pth")
         print("[+] 成功加载 CNN 模型权重！")
     except Exception as e:
-        print(f"[-] 加载模型权重失败，请确认 checkpoints/emnist_model.pth 是否存在！错误信息: {e}")
-        return
+        raise RuntimeError(f"加载模型权重失败: {e}") from e
 
     model.eval()
 

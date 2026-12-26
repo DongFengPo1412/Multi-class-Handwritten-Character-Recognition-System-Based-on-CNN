@@ -30,7 +30,7 @@ flowchart LR
 | Image adaptation | Live preview and recognition share the same foreground mask. Border brightness selects background division, CLAHE and adaptive thresholding for light backgrounds, or filtering and Otsu thresholding for dark backgrounds. |
 | Segmentation | Horizontal line projections, pixel-aligned contours, detached dots matched to stems, arch checks for wide glyphs, symmetric containment checks, height-aware filtering for narrow glyphs, iterative merging, projection valleys to avoid extra cuts inside joined glyphs, and reading-order heuristics. |
 | Classification | Three convolution blocks, SiLU, BatchNorm, Dropout; 28×28 input and 62 classes; probabilities averaged across nine shifts and two rotations. |
-| Checkpoints | Saving, backing up and restoring weights use a temporary file. The file replaces its target atomically after checks for the expected CNN structure and finite parameter values. |
+| Checkpoints | Save, backup, restore and load operations check the CNN structure, finite tensor values and nonnegative batch normalization variances. Inference stops before decoding nonfinite scores. |
 | Correction | Aspect ratio, global relative height, digit-to-letter confusions, same-length lexicon likelihoods, and format masks. |
 | Workbench | Raw/corrected/cloud text, uncertain Top-3 candidates, threshold preview, numbered boxes, freeze/resume, and camera switching. Each new capture clears all three cards. Pending, cancelled and failed requests show their status instead of the previous text. |
 
@@ -42,14 +42,14 @@ See [source, architecture, and equations](docs/technical-notes.en.md). Lexicon d
 
 Stored screenshots cover digits, multiple lines, phone-like strings, and mixed sequences. Curves and confusion-matrix images are historical illustrations, not independent proof of current accuracy or speed.
 
-Offline checks cover 12 segmentation cases, 7 correction examples and 55 unit tests. One synthetic CPU batch exercised a training update, validation, checkpoint saving and reload. The cloud switch stays unavailable if initialization fails. Digit-only readings are preserved. For seven-character plate patterns, `AB12345` uses a two-letter prefix and `8B10850` keeps the initial placeholder. In short IDs such as `A0`, replacing zero with a letter requires both shape and classifier evidence when no word matches. For letter-heavy codes such as `STM32`, a word correction requires a lexicon match and support from the original character probabilities. For alphabetic words, a correction that changes a letter beyond case is rejected if the original character has probability ≥ 0.90 or the candidate has < 0.10 across both cases. Resuming the preview cancels pending uploads and drops late results.
+Offline checks cover 12 segmentation cases, 7 correction examples and 62 unit tests. One synthetic CPU batch exercised a training update, validation, checkpoint saving and reload. The cloud switch stays unavailable if initialization fails. Digit-only readings are preserved. For seven-character plate patterns, `AB12345` uses a two-letter prefix and `8B10850` keeps the initial placeholder. In short IDs such as `A0`, replacing zero with a letter requires both shape and classifier evidence when no word matches. For letter-heavy codes such as `STM32`, a word correction requires a lexicon match and support from the original character probabilities. For alphabetic words, a correction that changes a letter beyond case is rejected if the original character has probability ≥ 0.90 or the candidate has < 0.10 across both cases. Resuming the preview cancels pending uploads and drops late results.
 
 The [historical ablation](docs/technical-notes.en.md#evaluation) used synthetic sequences and geometry derived from ground truth. End-to-end camera accuracy remains unmeasured. Current runs report single glyphs separately from synthetic sequences. Each sequence stage reports both exact and case-insensitive matches. In the M1 single-glyph evaluation, each batch shares one random shift.
 
 ## Quick start
 
 1. Use Python 3.10+ with Tkinter and install `requirements.txt`; select compatible Torch/torchvision builds for the actual device.
-2. Obtain the compatible [historical checkpoint with hash verification](docs/checkpoint.en.md). Weights are a Release asset rather than a Git blob; existing local files are not overwritten.
+2. Obtain the compatible [historical checkpoint with hash verification](docs/checkpoint.en.md). GitHub Releases hosts the weights. The installer checks the staged copy’s size and hash before installing it without overwriting an existing file.
 3. From the repository root:
 
 ```powershell
@@ -62,7 +62,7 @@ Startup skips cameras that fail to open or deliver a valid frame. A failed camer
 
 The local vocabulary is `0–9/A–Z/a–z`, without Chinese, punctuation, or an end-to-end cursive sequence model. Segmentation, layout, and correction are heuristics that can split, merge, or rewrite text incorrectly.
 
-The current training code uses disjoint 90/10 training and validation splits with seed 42, seeded workers and deterministic validation transforms. The released checkpoint predates these changes. Missing or incompatible weights stop initialization and trigger a desktop error dialog. `ablation_benchmark.py` exits with code 1 on a checkpoint error and leaves the previous report intact. The historical curves do not measure the effect of these changes.
+The current training code uses disjoint 90/10 training and validation splits with seed 42, seeded workers and deterministic validation transforms. The released checkpoint predates these changes. Missing or incompatible weights stop initialization and trigger a desktop error dialog. `ablation_benchmark.py` exits with a nonzero status on invalid weights or nonfinite scores. It replaces the previous report only after writing and parsing the new JSON file. The historical curves do not measure the effect of these changes.
 
 ## Attribution and license
 
