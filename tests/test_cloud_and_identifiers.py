@@ -144,6 +144,23 @@ class CloudTests(unittest.TestCase):
 
 
 class IdentifierTests(unittest.TestCase):
+    def test_seven_character_plate_prefix_disambiguation(self):
+        decoder = HandwrittenCorrector()
+        for raw, expected in (("AB12345", "license_plate_no_cn"),
+                              ("ab12C34", "license_plate_no_cn"),
+                              ("8B10850", "license_plate"),
+                              ("AB123456", "license_plate"),
+                              ("B12345", "license_plate_no_cn"),
+                              ("8012345", "numeric")):
+            with self.subTest(raw=raw):
+                self.assertEqual(decoder.detect_pattern(raw), expected)
+        probs = torch.ones((7, 62))
+        for raw in ("AB12345", "8B10850"):
+            masked = decoder.apply_pattern_mask(probs, decoder.detect_pattern(raw))
+            self.assertEqual(masked[0][char_to_idx["8"]].item() > 0, raw == "8B10850")
+            self.assertEqual(masked[1][char_to_idx["8"]].item(), 0)
+            self.assertGreater(masked[1][char_to_idx["B"]].item(), 0)
+
     def test_strong_mixed_identifiers_are_not_masked(self):
         decoder = HandwrittenCorrector()
         for text in ("888888A", "888888X", "888888Y", "123456A", "A1234567", "12345X",

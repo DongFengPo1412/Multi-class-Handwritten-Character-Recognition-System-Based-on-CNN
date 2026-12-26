@@ -331,16 +331,17 @@ class HandwrittenCorrector:
         if raw_str.isdigit():
             return "numeric"
 
-        # 3. Check Chinese License Plate (7 or 8 chars, pos 1 is city letter or letter-like, mostly digits)
-        if (n == 7 or n == 8) and (raw_str[1].isalpha() or raw_str[1] in ('8', '0', '3', '6', '2', '5')) and digits_count >= 4:
-            return "license_plate"
-            
-        # 4. Check License Plate without Chinese Character (6 or 7 chars, starts with letter or letter-like, mostly digits)
-        if n == 6 and (raw_str[0].isalpha() or raw_str[0] in ('8', '0', '3', '6', '2', '5')) and digits_count >= 4:
-            return "license_plate_no_cn"
-        if n == 7 and (raw_str[0].isalpha() or raw_str[0] in ('8', '0', '3', '6', '2', '5')) and (raw_str[1].isalpha() or raw_str[1] in ('8', '0', '3', '6', '2', '5')) and digits_count >= 4:
-            return "license_plate_no_cn"
-            
+        # Prefer the two-letter mask only with explicit letter evidence.
+        # An ambiguous digit in the first position can be a province placeholder.
+        if digits_count >= 4:
+            letter_like = '803625'
+            if n == 7 and raw_str[:2].isascii() and raw_str[:2].isalpha():
+                return "license_plate_no_cn"
+            if n in (7, 8) and (raw_str[1].isalpha() or raw_str[1] in letter_like):
+                return "license_plate"
+            if n == 6 and (raw_str[0].isalpha() or raw_str[0] in letter_like):
+                return "license_plate_no_cn"
+
         # 5. Check Pure Numeric (strictly dominated by digits, ratio >= 0.8)
         if digits_count >= n * 0.8:
             return "numeric"
