@@ -26,6 +26,49 @@ class DesktopShortcutTests(unittest.TestCase):
         self.app.executor = Mock()
         self.app.add_log, self.app.status_badge = Mock(), Mock()
         self.app.recognize_button = Mock(spec=tk.Button)
+        self.app.raw_card, self.app.corrected_card, self.app.baidu_card = Mock(), Mock(), Mock()
+
+    def test_pending_and_failed_frame_cannot_show_previous_text(self):
+        app = self.app
+        app.root = Mock()
+        app.render_preview = Mock()
+        app.current_frame = None
+        app.baidu_enabled = True
+        app.executor.submit.side_effect = lambda *args: Future()
+        cards = (app.raw_card, app.corrected_card, app.baidu_card)
+        app.start_recognition()
+        local = SimpleNamespace(raw_text="A", corrected_text="A", contexts=[], character_count=1,
+                                line_count=1, threshold=app.current_roi, boxes=[], uncertain=[])
+        app.pending.set_result((local, SimpleNamespace(text="A", average_confidence=None), ""))
+        app.poll_result()
+        app.unfreeze()
+        for card in cards:
+            self.assertEqual(card.set_result.call_args.args[0], "A")
+
+        app.current_roi.fill(255)
+        app.start_recognition()
+        for card in cards:
+            card.set_result.assert_called_with("--", "正在识别当前帧")
+        app.pending.set_exception(RuntimeError("local failure"))
+        app.poll_result()
+        self.assertFalse(app.frozen)
+        for card in cards:
+            card.set_result.assert_called_with("--", "本帧识别失败")
+
+    def test_cancel_and_submission_failure_clear_pending_state(self):
+        app = self.app
+        app.executor.submit.return_value = Future()
+        app.start_recognition()
+        app.unfreeze()
+        cards = (app.raw_card, app.corrected_card, app.baidu_card)
+        for card in cards:
+            card.set_result.assert_called_with("--", "已取消本帧识别")
+        app.executor.submit.side_effect = RuntimeError("worker unavailable")
+        app.start_recognition()
+        self.assertFalse(app.frozen)
+        self.assertIsNone(app.pending)
+        for card in cards:
+            card.set_result.assert_called_with("--", "本帧识别失败")
 
     def test_space_on_button_only_invokes_the_button_command(self):
         # Tk invokes the focused button after the window's Space binding returns.

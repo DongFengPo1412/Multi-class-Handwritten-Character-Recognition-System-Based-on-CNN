@@ -130,7 +130,7 @@ class SequenceAndFrameTests(unittest.TestCase):
                 app.closed = app.camera_unavailable = app.frozen = app.baidu_enabled = False
                 app.pending = None
                 for name in ("root", "capture", "video_label", "preview_label", "status_badge",
-                             "executor", "recognize_button", "add_log"):
+                             "executor", "recognize_button", "add_log", "raw_card", "corrected_card", "baidu_card"):
                     setattr(app, name, Mock())
                 for label in (app.video_label, app.preview_label):
                     label.winfo_width.return_value = label.winfo_height.return_value = 100
@@ -165,6 +165,7 @@ class SequenceAndFrameTests(unittest.TestCase):
         app = OCRDesktopApp.__new__(OCRDesktopApp)
         app.root, app.status_badge, app.recognize_button = Mock(), Mock(), Mock()
         app.show_result, app.add_log = Mock(), Mock()
+        app.raw_card, app.corrected_card, app.baidu_card = Mock(), Mock(), Mock()
         app.frozen = True
         app.cloud_cancel = None
         first = app.pending = Future()

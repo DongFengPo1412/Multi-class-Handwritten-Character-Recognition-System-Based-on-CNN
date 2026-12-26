@@ -31,7 +31,7 @@ flowchart LR
 | Segmentation | Horizontal line projections, pixel-aligned contours, detached dots matched to stems, arch checks for wide glyphs, symmetric containment checks, height-aware filtering for narrow glyphs, iterative merging, projection valleys to avoid extra cuts inside joined glyphs, and reading-order heuristics. |
 | Classification | Three convolution blocks, SiLU, BatchNorm, Dropout; 28×28 input and 62 classes; probabilities averaged across nine shifts and two rotations. |
 | Correction | Aspect ratio, global relative height, digit-to-letter confusions, same-length lexicon likelihoods, and format masks. |
-| Workbench | Raw/corrected/cloud text, uncertain Top-3 candidates, threshold preview, numbered boxes, freeze/resume, and camera switching. |
+| Workbench | Raw/corrected/cloud text, uncertain Top-3 candidates, threshold preview, numbered boxes, freeze/resume, and camera switching. Each new capture clears all three cards. Pending, cancelled and failed requests show their status instead of the previous text. |
 
 See [source, architecture, and equations](docs/technical-notes.en.md). Lexicon decoding is not a generative language model; masks are neither complete identity validation nor Chinese plate recognition.
 
@@ -41,7 +41,7 @@ See [source, architecture, and equations](docs/technical-notes.en.md). Lexicon d
 
 Stored screenshots cover digits, multiple lines, phone-like strings, and mixed sequences. Curves and confusion-matrix images are historical illustrations, not independent proof of current accuracy or speed.
 
-Offline checks cover 12 segmentation cases, 7 correction examples and 46 unit tests. One synthetic CPU batch exercised a training update, validation, checkpoint saving and reload. The cloud switch stays unavailable if initialization fails. Digit-only readings are preserved. In short IDs such as `A0`, replacing zero with a letter requires both shape and classifier evidence when no word matches. For letter-heavy codes such as `STM32`, a word correction requires a lexicon match and support from the original character probabilities. For alphabetic words, a correction that changes a letter beyond case is rejected if the original character has probability ≥ 0.90 or the candidate has < 0.10 across both cases. Resuming the preview cancels pending uploads and drops late results.
+Offline checks cover 12 segmentation cases, 7 correction examples and 48 unit tests. One synthetic CPU batch exercised a training update, validation, checkpoint saving and reload. The cloud switch stays unavailable if initialization fails. Digit-only readings are preserved. In short IDs such as `A0`, replacing zero with a letter requires both shape and classifier evidence when no word matches. For letter-heavy codes such as `STM32`, a word correction requires a lexicon match and support from the original character probabilities. For alphabetic words, a correction that changes a letter beyond case is rejected if the original character has probability ≥ 0.90 or the candidate has < 0.10 across both cases. Resuming the preview cancels pending uploads and drops late results.
 
 The [historical ablation](docs/technical-notes.en.md#evaluation) used synthetic sequences and geometry derived from ground truth. End-to-end camera accuracy remains unmeasured. Current runs report single glyphs separately from synthetic sequences. Each sequence stage reports both exact and case-insensitive matches. In the M1 single-glyph evaluation, each batch shares one random shift.
 

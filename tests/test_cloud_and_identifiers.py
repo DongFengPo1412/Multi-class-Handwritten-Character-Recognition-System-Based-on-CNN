@@ -61,7 +61,8 @@ class CloudTests(unittest.TestCase):
                 app.baidu_enabled = True
                 app.camera_indices, app.camera_position = [0, 1], 0
                 for name in ("root", "capture", "open_camera", "recognize_button", "status_badge",
-                             "add_log", "camera_badge", "baidu_button", "baidu_badge", "baidu_client"):
+                             "add_log", "camera_badge", "baidu_button", "baidu_badge", "baidu_client",
+                             "raw_card", "corrected_card", "baidu_card"):
                     setattr(app, name, Mock())
                 app.recognizer = Mock(recognize=recognize)
                 app.start_recognition()

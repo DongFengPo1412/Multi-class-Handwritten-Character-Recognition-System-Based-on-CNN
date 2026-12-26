@@ -485,6 +485,15 @@ class OCRDesktopApp:
         if not self.closed:
             self.root.after(30, self.update_camera)
 
+    def clear_frame_results(self, message):
+        for card in (self.raw_card, self.corrected_card, self.baidu_card):
+            card.set_result("--", message)
+
+    def recognition_failed(self, exc):
+        self.clear_frame_results("本帧识别失败")
+        self.add_log(f"Recognition failed: {exc}")
+        self.unfreeze()
+
     def start_recognition(self):
         if self.frozen:
             self.unfreeze()
@@ -495,6 +504,7 @@ class OCRDesktopApp:
         
         # Freeze camera and binary previews
         self.frozen = True
+        self.clear_frame_results("正在识别当前帧")
         self.recognize_button.configure(state="disabled", text="Recognizing...")
         self.status_badge.configure(text="FREEZE", bg=COLORS["orange"])
         self.add_log("画面已定格。正在运行推理识别与纠错处理...")
@@ -502,7 +512,10 @@ class OCRDesktopApp:
         self.cloud_cancel = Event()
         if not self.baidu_enabled:
             self.cloud_cancel.set()
-        self.pending = self.executor.submit(self.run_recognition, self.current_roi.copy(), self.cloud_cancel)
+        try:
+            self.pending = self.executor.submit(self.run_recognition, self.current_roi.copy(), self.cloud_cancel)
+        except RuntimeError as exc:
+            self.recognition_failed(exc)
 
     def run_recognition(self, roi, cancel):
         local = self.recognizer.recognize(roi)
@@ -531,8 +544,7 @@ class OCRDesktopApp:
                     baidu, error = None, ""
                 self.show_result(local, baidu, error)
             except Exception as exc:
-                self.add_log(f"Recognition failed: {exc}")
-                self.unfreeze()
+                self.recognition_failed(exc)
         self.root.after(80, self.poll_result)
 
     def show_result(self, local, baidu, error):
@@ -619,6 +631,8 @@ class OCRDesktopApp:
             self.pending = None
 
     def unfreeze(self):
+        if self.pending is not None:
+            self.clear_frame_results("已取消本帧识别")
         self.cancel_frame()
         self.frozen = False
         self.recognize_button.configure(state="normal", text="Recognize")
