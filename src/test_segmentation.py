@@ -9,6 +9,7 @@ if project_root not in sys.path:
     sys.path.append(project_root)
 
 from src.local_ocr import (
+    binarize_roi,
     group_boxes_by_reading_lines,
     merge_bounding_boxes,
     segment_character_boxes,
@@ -151,6 +152,51 @@ def test_wide_arch_strokes_are_not_intercharacter_gaps():
         assert boxes[word.index("m")][2] > 45
 
 
+def test_wide_handwritten_strokes_stay_together():
+    # A long top bar, a short hook and a solid base are not separators.
+    for points in (
+        [(6, 7), (45, 7), (18, 33)],
+        [(6, 23), (11, 32), (34, 32), (42, 26), (42, 6)],
+        [(6, 6), (6, 31), (45, 31), (45, 6)],
+    ):
+        binary = np.zeros((42, 55), dtype=np.uint8)
+        cv2.polylines(binary, [np.array(points, np.int32)], False, 255, 6)
+        box = cv2.boundingRect(binary)
+        assert split_wide_box(binary, box) == [box], points
+
+
+def test_offset_dot_and_tilted_stem_can_share_one_box():
+    binary = np.zeros((298, 298), dtype=np.uint8)
+    binary[126:138, 148:157] = 255
+    binary[149:172, 141:151] = 255
+    assert segment_character_boxes(binary, [], 298) == [cv2.boundingRect(binary)]
+
+
+def test_nearby_full_height_strokes_are_not_fragments():
+    boxes = [(70, 120, 5, 28), (77, 120, 19, 28)]
+    for a, b in (boxes, boxes[::-1]):
+        assert not should_merge(a, b)
+        assert merge_bounding_boxes([a, b], 420) == boxes
+
+
+def test_uniform_light_background_keeps_strokes_and_counters():
+    roi = np.full((298, 298, 3), 255, np.uint8)
+    cv2.rectangle(roi, (113, 110), (179, 189), (0, 0, 0), 16)
+    mask = binarize_roi(roi)
+    assert np.all(mask[110:190, 113] == 255)
+    assert not mask[128:172, 130:160].any()
+
+
+def test_compact_neighboring_glyphs_still_split():
+    for word in ("A0", "ABC", "LO", "123"):
+        for bg in (0, 255):
+            roi = np.full((298, 298, 3), bg, np.uint8)
+            cv2.putText(roi, word, (60, 160), cv2.FONT_HERSHEY_SIMPLEX,
+                        298 / 250, (255 - bg,) * 3, 3, cv2.LINE_AA)
+            boxes = segment_character_boxes(binarize_roi(roi), [], 298)
+            assert len(boxes) == len(word), (word, bg, boxes)
+
+
 if __name__ == "__main__":
     test_merge_is_symmetric_for_distant_and_broken_strokes()
     test_line_height_protects_thin_letters_but_not_short_noise()
@@ -164,4 +210,9 @@ if __name__ == "__main__":
     test_crops_remain_aligned_to_binary_foreground()
     test_dotted_stems_cross_bands_but_ignore_isolated_specks()
     test_wide_arch_strokes_are_not_intercharacter_gaps()
+    test_wide_handwritten_strokes_stay_together()
+    test_offset_dot_and_tilted_stem_can_share_one_box()
+    test_nearby_full_height_strokes_are_not_fragments()
+    test_uniform_light_background_keeps_strokes_and_counters()
+    test_compact_neighboring_glyphs_still_split()
     print("[+] segmentation tests passed")

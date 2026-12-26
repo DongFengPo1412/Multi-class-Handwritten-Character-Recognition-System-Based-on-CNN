@@ -75,7 +75,11 @@ class CloudTests(unittest.TestCase):
                     elif action != "unchanged":
                         getattr(app, action)()
                     if action == "unfreeze":
+                        # Resuming alone cannot submit the old pixels a second time.
+                        app.start_recognition()
+                        self.assertIsNone(app.pending)
                         # A new capture must not clear the old token.
+                        app.current_roi = self.roi.copy()
                         app.start_recognition()
                 finally:
                     proceed.set()

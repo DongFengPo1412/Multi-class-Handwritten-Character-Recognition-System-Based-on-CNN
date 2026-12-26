@@ -45,7 +45,7 @@ class DesktopShortcutTests(unittest.TestCase):
         for card in cards:
             self.assertEqual(card.set_result.call_args.args[0], "A")
 
-        app.current_roi.fill(255)
+        app.current_roi = np.full((20, 20), 255, np.uint8)
         app.start_recognition()
         for card in cards:
             card.set_result.assert_called_with("--", "正在识别当前帧")
@@ -63,12 +63,43 @@ class DesktopShortcutTests(unittest.TestCase):
         cards = (app.raw_card, app.corrected_card, app.baidu_card)
         for card in cards:
             card.set_result.assert_called_with("--", "已取消本帧识别")
+        app.current_roi = np.zeros((20, 20), np.uint8)
         app.executor.submit.side_effect = RuntimeError("worker unavailable")
         app.start_recognition()
         self.assertFalse(app.frozen)
         self.assertIsNone(app.pending)
         for card in cards:
             card.set_result.assert_called_with("--", "本帧识别失败")
+
+    def test_quick_resume_blocks_resubmission_until_camera_supplies_new_pixels(self):
+        app = self.app
+        app.root, app.capture, app.video_label = Mock(), Mock(), Mock()
+        app.video_label.winfo_width.return_value = 700
+        app.video_label.winfo_height.return_value = 500
+        app.render_preview = Mock()
+        app.camera_unavailable = app.closed = False
+        app.baidu_client, app.baidu_button, app.baidu_badge = Mock(), Mock(), Mock()
+        app.executor.submit.side_effect = lambda *args: Future()
+        app.start_recognition()
+        old = app.pending
+        app.unfreeze()
+        app.toggle_baidu()
+        self.space(SimpleNamespace(widget=Mock(spec=tk.Label)))
+        self.assertTrue(old.cancelled())
+        self.assertFalse(app.frozen)
+        self.assertIsNone(app.pending)
+        app.executor.submit.assert_called_once()
+        app.capture.read.assert_not_called()
+
+        frame = np.full((100, 100, 3), 170, np.uint8)
+        app.capture.read.return_value = (True, frame)
+        with patch("desktop_app.cv_to_photo"):
+            app.update_camera()
+        app.start_recognition()
+        self.assertTrue(app.frozen)
+        self.assertEqual(app.executor.submit.call_count, 2)
+        np.testing.assert_array_equal(app.executor.submit.call_args.args[1], frame[19:81, 19:81])
+        self.assertFalse(app.cloud_cancel.is_set())
 
     def test_space_on_button_only_invokes_the_button_command(self):
         # Tk invokes the focused button after the window's Space binding returns.

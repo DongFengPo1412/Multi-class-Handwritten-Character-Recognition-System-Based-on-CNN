@@ -634,6 +634,8 @@ class OCRDesktopApp:
         if self.pending is not None:
             self.clear_frame_results("已取消本帧识别")
         self.cancel_frame()
+        # A quick second Space must wait for the next successful camera read.
+        self.current_frame = self.current_roi = None
         self.frozen = False
         self.recognize_button.configure(state="normal", text="Recognize")
         self.status_badge.configure(text="LIVE", bg=COLORS["green"])

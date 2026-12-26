@@ -341,9 +341,9 @@ def is_dot_above_stem(dot, stem):
     dx, dy, dw, dh = dot
     x, y, w, h = stem
     gap = y - dy - dh
-    return (4 <= dh <= h * 0.35 and 0.6 * dh <= dw <= 1.6 * dh
+    return (4 <= dh <= h * 0.56 and 0.6 * dh <= dw <= 1.6 * dh
             and 0 <= gap <= 1.8 * dh and w <= h * 0.45
-            and x <= dx + dw / 2 <= x + w)
+            and x - 0.25 * w <= dx + dw / 2 <= x + 1.25 * w)
 
 
 STROKE_KERNEL = cv2.getStructuringElement(cv2.MORPH_RECT, (2, 2))
@@ -466,20 +466,45 @@ def split_wide_box(binary_img, box):
     if not cuts:
         return [box]
 
-    # Width can overestimate the count. If a deep valley separates glyphs,
-    # do not add weaker cuts inside a closed shape (e.g. the O in joined LO).
-    # Retain weaker cuts only in spans still wide enough for multiple glyphs.
-    deep_cuts = [cut for cut in cuts if smooth[cut] <= low_threshold]
-    if deep_cuts:
-        boundaries = [0] + deep_cuts + [w]
-        cuts = [cut for cut in cuts if cut in deep_cuts or any(
-            left < cut < right and right - left >= min_split_width
-            for left, right in zip(boundaries, boundaries[1:])
-        )]
+    # A broad handwritten glyph is not necessarily a pair. Keep a cut only
+    # if the neighboring strokes give it support on both sides.
+    def supported(left, cut, right):
+        if right - left < min_split_width:
+            return False
+        if min(cut - left, right - cut) < max(4, 0.14 * h):
+            return False
+        if min(np.count_nonzero(np.any(part, axis=1))
+               for part in (crop[:, left:cut], crop[:, cut:right])) < 0.54 * h:
+            return False
+        peak = min(smooth[left:cut].max(), smooth[cut:right].max())
+        # Keep a U-shaped glyph with a continuous base joining two stems.
+        # Narrow connectors between neighbors still allow a cut.
+        if w < 1.65 * h and peak >= 0.70 * h:
+            base = crop[int(0.65 * h):, w // 4:w - w // 4]
+            if (not crop[:h // 2, w // 4:w - w // 4].any()
+                    and np.count_nonzero(base.all(axis=1)) >= max(3, 0.12 * h)):
+                return False
+        ratio = 0.85 if right - left >= 1.45 * h else 0.55
+        return peak > 0 and smooth[cut] <= peak * ratio
+
+    # Test the clearest boundaries first. Each accepted cut reduces the
+    # remaining span, so a second cut has to justify itself in that span.
+    # Include the central valley when the width also fits two glyphs.
+    if expected_count == 3:
+        lo, hi = int(0.38 * w), int(0.62 * w)
+        center = lo + int(np.argmin(smooth[lo:hi]))
+        if center not in cuts:
+            cuts.append(center)
+    boundaries = [0, w]
+    for cut in sorted(cuts, key=lambda c: smooth[c]):
+        index = next(i for i, x in enumerate(boundaries) if x > cut)
+        if supported(boundaries[index - 1], cut, boundaries[index]):
+            boundaries.insert(index, cut)
+    if len(boundaries) == 2:
+        return [box]
 
     parts = []
-    edges = [0] + cuts + [w]
-    for left, right in zip(edges[:-1], edges[1:]):
+    for left, right in zip(boundaries, boundaries[1:]):
         part = crop[:, left:right]
         cols = np.where(np.sum(part > 0, axis=0) > 0)[0]
         rows = np.where(np.sum(part > 0, axis=1) > 0)[0]
@@ -492,7 +517,8 @@ def split_wide_box(binary_img, box):
         if pw >= 4 and ph >= 8 and (pw * ph) >= 45:
             parts.append((px, py, pw, ph))
 
-    if len(parts) < 2:
+    # Do not lose a stroke if one proposed slice is too small.
+    if len(parts) != len(boundaries) - 1:
         return [box]
     return parts
 
@@ -548,6 +574,10 @@ def should_merge(box1, box2):
         # If they actually overlap horizontally (x_overlap > 0), they must be part of the same letter
         if x_overlap > 0:
             return True
+        # Keep separate tall characters, including I next to T.
+        # A narrow gap alone does not identify a detached stroke.
+        if x_gap >= 1 and min_h >= 0.70 * max_h and min_w >= 4:
+            return False
         # If they are side-by-side:
         # - Extremely close: gap <= 3 pixels
         if x_gap <= 3:
@@ -647,6 +677,14 @@ def binarize_roi(roi: np.ndarray) -> np.ndarray:
         # On a dark board, background division would amplify the background.
         blur = cv2.GaussianBlur(cv2.medianBlur(gray, 3), (3, 3), 0)
         return cv2.threshold(blur, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)[1]
+
+    # For high-contrast ink on a uniform light background, a small
+    # adaptive window can hollow out strokes wider than the window.
+    if np.min(border) >= 200 and np.ptp(border) <= 25 and np.min(gray) < 80:
+        blur = cv2.GaussianBlur(cv2.medianBlur(gray, 3), (3, 3), 0)
+        level, mask = cv2.threshold(blur, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
+        if 80 <= level <= 175:
+            return mask
 
     # Scale the illumination estimate and threshold window with the ROI.
     side = max(gray.shape)
