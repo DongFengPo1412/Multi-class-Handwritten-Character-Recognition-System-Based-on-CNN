@@ -44,3 +44,47 @@ class TrainingSmokeTest(unittest.TestCase):
                     self.assertGreater((Path("checkpoints") / name).stat().st_size, 0)
             finally:
                 os.chdir(previous)
+
+    @patch.object(train, "MAX_EPOCHS", 1)
+    @patch.object(torch.cuda, "is_available", return_value=False)
+    @patch.object(train, "get_dataloaders")
+    def test_loss_overflow_preserves_checkpoint(self, loaders, _cuda):
+        self.addCleanup(random.setstate, random.getstate())
+        self.addCleanup(train.np.random.set_state, train.np.random.get_state())
+        batch = DataLoader(TensorDataset(torch.ones(2, 1, 28, 28), torch.tensor([0, 1])),
+                           batch_size=2)
+        loaders.return_value = (batch, batch, batch)
+        for phase in ("training", "validation"):
+            with self.subTest(phase=phase), TemporaryDirectory() as tmp, torch.random.fork_rng(devices=[]):
+                model = train.HandwrittenCNN()
+                initial = model.conv1.weight.detach().clone()
+                path = Path(tmp) / "checkpoints" / "emnist_model.pth"
+                path.parent.mkdir()
+                torch.save(model.state_dict(), path)
+                original = path.read_bytes()
+
+                def overflow(module, inputs, output):
+                    if module.training == (phase == "training"):
+                        # The logits are finite but their difference overflows float32.
+                        scores = output.clone()
+                        scores[:, 0], scores[:, 1] = 3e38, -3e38
+                        self.assertTrue(torch.isfinite(scores).all())
+                        return scores
+
+                previous = Path.cwd()
+                hook = model.register_forward_hook(overflow)
+                try:
+                    os.chdir(tmp)
+                    with patch.object(train, "HandwrittenCNN", return_value=model), \
+                         patch.object(torch.optim.lr_scheduler.ReduceLROnPlateau, "step") as step, \
+                         patch("matplotlib.pyplot.savefig"), redirect_stdout(io.StringIO()):
+                        with self.assertRaisesRegex(FloatingPointError, "Non-finite " + phase + " loss"):
+                            train.train()
+                    step.assert_not_called()
+                    if phase == "training":
+                        self.assertTrue(torch.equal(initial, model.conv1.weight))
+                    self.assertEqual(path.read_bytes(), original)
+                    self.assertEqual(path.with_name("emnist_model_backup.pth").read_bytes(), original)
+                finally:
+                    hook.remove()
+                    os.chdir(previous)

@@ -54,7 +54,7 @@ python predict.py
 python ablation_benchmark.py --samples 5000 --device cuda
 ```
 
-The [CPU smoke test](../tests/test_training_smoke.py) uses one synthetic batch and a temporary directory. It checks training and checkpoint I/O only. Training backs up the current weights before replacing them and generating plots. If the backup fails, training stops. The prediction script downloads data and opens plots. Preserve your own weights/results and read [evaluation limitations](technical-notes.en.md#evaluation). Repeating the same method does not remove its bias.
+The [CPU smoke tests](../tests/test_training_smoke.py) use synthetic batches to check training, checkpoint I/O and preservation of the previous weights on loss overflow. Training backs up the current weights before replacing them and generating plots. If the backup fails, training stops. The prediction script downloads data and opens plots. Preserve your own weights/results and read [evaluation limitations](technical-notes.en.md#evaluation). Repeating the same method does not remove its bias.
 
 Run `python revert_model.py` only to restore a backup. Each save, backup or restore writes a temporary file in the destination directory, loads it strictly into the 62-class CNN and checks for finite values before atomic replacement. A damaged primary checkpoint stops training without replacing the backup. A missing backup or failed validation or replacement leaves the primary checkpoint intact and returns a nonzero exit code on restore.
 
@@ -70,7 +70,7 @@ python src/test_new_patterns.py
 python -B -m unittest discover -s tests -v
 ```
 
-The scripts cover 12 segmentation cases and 7 constructed probability cases. The final command runs 62 tests with synthetic data and local fixtures. These checks require no camera, released weights or cloud credentials. They do not estimate recognition accuracy.
+The scripts cover 12 segmentation cases and 7 constructed probability cases. The final command runs 63 tests with synthetic data and local fixtures. These checks require no camera, released weights or cloud credentials. They do not estimate recognition accuracy.
 
 | Symptom | Inspect |
 | :--- | :--- |

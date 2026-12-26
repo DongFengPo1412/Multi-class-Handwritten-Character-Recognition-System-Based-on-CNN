@@ -1,5 +1,6 @@
 import sys
 import io
+import math
 import torch
 import torch.optim as optim
 from src.checkpoint_io import checked_output, copy_weights, load_weights, save_weights
@@ -11,6 +12,14 @@ import random
 import numpy as np
 
 MAX_EPOCHS = 25
+
+
+def checked_loss_value(loss, phase):
+    # Finite logits can still overflow when cross-entropy subtracts them.
+    value = loss.item()
+    if not math.isfinite(value):
+        raise FloatingPointError(f"Non-finite {phase} loss")
+    return value
 
 
 def train(seed=42):
@@ -104,16 +113,19 @@ def train(seed=42):
                 with torch.amp.autocast('cuda'):
                     output = checked_output(model(data))
                     loss = criterion(output, target)
+            else:
+                output = checked_output(model(data))
+                loss = criterion(output, target)
+
+            train_loss += checked_loss_value(loss, "training")
+            if use_cuda:
                 scaler.scale(loss).backward()
                 scaler.step(optimizer)
                 scaler.update()
             else:
-                output = checked_output(model(data))
-                loss = criterion(output, target)
                 loss.backward()
                 optimizer.step()
 
-            train_loss += loss.item()
             pred = output.argmax(dim=1)
             train_correct += pred.eq(target).sum().item()
             total_train += target.size(0)
@@ -131,7 +143,7 @@ def train(seed=42):
             for data, target in val_loader:
                 data, target = data.to(device), target.to(device)
                 output = checked_output(model(data))
-                val_loss += criterion(output, target).item()
+                val_loss += checked_loss_value(criterion(output, target), "validation")
                 pred = output.argmax(dim=1)
                 val_correct += pred.eq(target).sum().item()
                 total_val += target.size(0)
