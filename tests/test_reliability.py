@@ -180,5 +180,79 @@ class SequenceAndFrameTests(unittest.TestCase):
         app.poll_result()
         app.show_result.assert_called_once_with("new", None, "")
 
+    def test_rectangular_wide_and_tall_inputs_preserve_all_characters(self):
+        import cv2
+        import numpy as np
+        from unittest.mock import Mock
+
+        recognizer = LocalOCRRecognizer.__new__(LocalOCRRecognizer)
+        recognizer.device = torch.device("cpu")
+        recognizer.model = Mock()
+        recognizer.corrector = HandwrittenCorrector()
+        prob = torch.full((1, 62), 1e-4)
+        prob[0, char_to_idx["2"]] = 0.99
+
+        with patch("src.local_ocr.predict_with_tta", return_value=prob):
+            # Wide rectangles (420 x {160, 192, 256}) and square control (420 x 420)
+            # on both dark and light backgrounds must retain both left and right glyphs.
+            for height in (160, 192, 256, 420):
+                for background in (0, 255):
+                    with self.subTest(mode="wide_single_line", height=height, background=background):
+                        roi = np.full((height, 420, 3), background, np.uint8)
+                        baseline_y = height // 2 + 25
+                        ink = (255 - background,) * 3
+                        cv2.putText(roi, "2", (40, baseline_y), cv2.FONT_HERSHEY_SIMPLEX, 2.0, ink, 4, cv2.LINE_AA)
+                        cv2.putText(roi, "2", (320, baseline_y), cv2.FONT_HERSHEY_SIMPLEX, 2.0, ink, 4, cv2.LINE_AA)
+                        result = recognizer.recognize(roi)
+                        self.assertEqual(result.character_count, 2, result.boxes)
+                        self.assertEqual(result.line_count, 1)
+                        self.assertEqual(len(result.boxes), 2)
+                        self.assertLess(result.boxes[0][0], 80)
+                        self.assertGreater(result.boxes[1][0], 300)
+
+            # Tall rectangles (single-line and multi-line) on dark and light backgrounds.
+            for width in (160, 192, 256):
+                for background in (0, 255):
+                    ink = (255 - background,) * 3
+                    with self.subTest(mode="tall_single_line", width=width, background=background):
+                        roi = np.full((420, width, 3), background, np.uint8)
+                        cv2.putText(roi, "2", (20, 225), cv2.FONT_HERSHEY_SIMPLEX, 1.5, ink, 3, cv2.LINE_AA)
+                        cv2.putText(roi, "2", (width - 55, 225), cv2.FONT_HERSHEY_SIMPLEX, 1.5, ink, 3, cv2.LINE_AA)
+                        result = recognizer.recognize(roi)
+                        self.assertEqual(result.character_count, 2, result.boxes)
+                        self.assertEqual(result.line_count, 1)
+
+                    with self.subTest(mode="tall_multi_line", width=width, background=background):
+                        roi = np.full((420, width, 3), background, np.uint8)
+                        cx = width // 2 - 20
+                        cv2.putText(roi, "2", (cx, 90), cv2.FONT_HERSHEY_SIMPLEX, 2.0, ink, 4, cv2.LINE_AA)
+                        cv2.putText(roi, "2", (cx, 360), cv2.FONT_HERSHEY_SIMPLEX, 2.0, ink, 4, cv2.LINE_AA)
+                        result = recognizer.recognize(roi)
+                        self.assertEqual(result.character_count, 2, result.boxes)
+                        self.assertEqual(result.line_count, 2)
+                        self.assertLess(result.boxes[0][1], 100)
+                        self.assertGreater(result.boxes[1][1], 280)
+
+            # Wide multi-line on both polarities.
+            for background in (0, 255):
+                with self.subTest(mode="wide_multi_line", background=background):
+                    roi = np.full((192, 420, 3), background, np.uint8)
+                    ink = (255 - background,) * 3
+                    for y in (65, 165):
+                        cv2.putText(roi, "2", (40, y), cv2.FONT_HERSHEY_SIMPLEX, 1.5, ink, 3, cv2.LINE_AA)
+                        cv2.putText(roi, "2", (320, y), cv2.FONT_HERSHEY_SIMPLEX, 1.5, ink, 3, cv2.LINE_AA)
+                    result = recognizer.recognize(roi)
+                    self.assertEqual(result.character_count, 4, result.boxes)
+                    self.assertEqual(result.line_count, 2)
+
+            # Fallback raw_boxes path in recognize() must also filter x by width, not height.
+            roi = np.full((160, 420, 3), 0, np.uint8)
+            cv2.putText(roi, "2", (40, 105), cv2.FONT_HERSHEY_SIMPLEX, 2.0, (255, 255, 255), 4, cv2.LINE_AA)
+            cv2.putText(roi, "2", (320, 105), cv2.FONT_HERSHEY_SIMPLEX, 2.0, (255, 255, 255), 4, cv2.LINE_AA)
+            with patch("src.local_ocr.find_text_line_bands", return_value=[]):
+                result = recognizer.recognize(roi)
+            self.assertEqual(result.character_count, 2, result.boxes)
+            self.assertGreater(result.boxes[1][0], 300)
+
 
 if __name__ == '__main__': unittest.main()

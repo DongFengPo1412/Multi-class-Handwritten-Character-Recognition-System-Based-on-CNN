@@ -329,7 +329,7 @@ def find_text_line_bands(binary_img):
             nearby = [d for d in dots if d[1] < top and top - d[1] <= 3 * d[3]]
             if not nearby:
                 continue
-            stems = contour_boxes_in_band(binary_img, top, bottom, max(h, w))
+            stems = contour_boxes_in_band(binary_img, top, bottom)
             for dot in nearby:
                 if any(is_dot_above_stem(dot, stem) for stem in stems):
                     bands[index] = (min(bands[index][0], max(0, dot[1] - 1)), bottom)
@@ -356,10 +356,11 @@ def close_strokes(binary):
     return cv2.erode(expanded, STROKE_KERNEL, anchor=(0, 0))[1:-1, 1:-1]
 
 
-def contour_boxes_in_band(binary_img, y1, y2, box_size):
+def contour_boxes_in_band(binary_img, y1, y2, box_size=None):
     band = binary_img[y1:y2 + 1, :]
     if band.size == 0:
         return []
+    img_h, img_w = binary_img.shape[:2]
 
     closed = close_strokes(band)
     # Opening identifies noise. Keep the full contour of each surviving stroke
@@ -377,7 +378,7 @@ def contour_boxes_in_band(binary_img, y1, y2, box_size):
         x, local_y, w, h = cv2.boundingRect(cnt)
         area = cv2.contourArea(cnt)
         y = y1 + local_y
-        margin_ok = 2 < x < box_size - 2 and 2 < y < box_size - 2
+        margin_ok = 2 < x < img_w - 2 and 2 < y < img_h - 2
         if 15 < area < 30000 and margin_ok:
             boxes.append((x, y, w, h))
     return boxes
@@ -655,7 +656,8 @@ def merge_bounding_boxes(raw_boxes, box_size, binary_img=None):
     return sort_boxes_reading_order(valid_boxes)
 
 
-def segment_character_boxes(binary_img, raw_boxes, box_size):
+def segment_character_boxes(binary_img, raw_boxes, box_size=None):
+    """Use image dimensions on each axis. Retain box_size for legacy square callers."""
     line_boxes = []
     for y1, y2 in find_text_line_bands(binary_img):
         raw_line_boxes = contour_boxes_in_band(binary_img, y1, y2, box_size)
@@ -745,7 +747,7 @@ class LocalOCRRecognizer:
             raise RuntimeError(f"CNN warmup failed: {e}") from e
 
     def recognize(self, roi: np.ndarray) -> LocalOCRResult:
-        box_size = roi.shape[0]
+        roi_h, roi_w = roi.shape[:2]
         thresh = binarize_roi(roi)
 
         # 使用形态学闭运算连接断裂的笔画以辅助寻找轮廓
@@ -757,10 +759,10 @@ class LocalOCRRecognizer:
         for cnt in contours:
             x, y, w, h = cv2.boundingRect(cnt)
             area = cv2.contourArea(cnt)
-            if 40 < area < 30000 and 8 < x < box_size - 8 and 8 < y < box_size - 8:
+            if 40 < area < 30000 and 8 < x < roi_w - 8 and 8 < y < roi_h - 8:
                 raw_boxes.append((x, y, w, h))
                 
-        valid_chars = segment_character_boxes(thresh, raw_boxes, box_size)
+        valid_chars = segment_character_boxes(thresh, raw_boxes)
         valid_lines = group_boxes_by_reading_lines(valid_chars)
         
         character_count = len(valid_chars)

@@ -10,6 +10,8 @@ if project_root not in sys.path:
 
 from src.local_ocr import (
     binarize_roi,
+    contour_boxes_in_band,
+    find_text_line_bands,
     group_boxes_by_reading_lines,
     merge_bounding_boxes,
     segment_character_boxes,
@@ -197,6 +199,45 @@ def test_compact_neighboring_glyphs_still_split():
             assert len(boxes) == len(word), (word, bg, boxes)
 
 
+def test_rectangular_bounds_and_line_bands_on_light_and_dark():
+    # Wide (160/192/256 x 420) and square (420 x 420) with legacy height arg or omitted box_size.
+    for h in (160, 192, 256, 420):
+        for bg in (0, 255):
+            roi = np.full((h, 420, 3), bg, np.uint8)
+            y = h // 2 + 25
+            cv2.putText(roi, "2", (40, y), cv2.FONT_HERSHEY_SIMPLEX, 2.0, (255 - bg,) * 3, 4, cv2.LINE_AA)
+            cv2.putText(roi, "2", (320, y), cv2.FONT_HERSHEY_SIMPLEX, 2.0, (255 - bg,) * 3, 4, cv2.LINE_AA)
+            binary = binarize_roi(roi)
+            bands = find_text_line_bands(binary)
+            assert len(bands) == 1, (h, bg, bands)
+            boxes_legacy = segment_character_boxes(binary, [], h)
+            boxes_default = segment_character_boxes(binary, [])
+            assert len(boxes_legacy) == 2 and boxes_legacy == boxes_default, (h, bg, boxes_legacy)
+            assert boxes_legacy[0][0] < 80 and boxes_legacy[1][0] > 300
+
+    # Dotted stems across wide rectangle on both polarities.
+    for bg in (0, 255):
+        roi = np.full((160, 420, 3), bg, np.uint8)
+        cv2.putText(roi, "i", (40, 110), cv2.FONT_HERSHEY_SIMPLEX, 2.0, (255 - bg,) * 3, 4, cv2.LINE_AA)
+        cv2.putText(roi, "j", (340, 110), cv2.FONT_HERSHEY_SIMPLEX, 2.0, (255 - bg,) * 3, 4, cv2.LINE_AA)
+        boxes = segment_character_boxes(binarize_roi(roi), [])
+        assert len(boxes) == 2 and boxes[0][0] < 80 and boxes[1][0] > 300, (bg, boxes)
+
+    # Tall multi-line rectangle and border-margin filtering per axis.
+    tall_binary = np.zeros((420, 160), dtype=np.uint8)
+    tall_binary[50:100, 158:160] = 255  # touches right edge (x >= w - 2)
+    tall_binary[50:100, 50:80] = 255
+    tall_binary[300:350, 50:80] = 255
+    assert contour_boxes_in_band(tall_binary, 40, 110) == [(50, 50, 30, 50)]
+    tall_boxes = segment_character_boxes(tall_binary, [])
+    assert tall_boxes == [(50, 50, 30, 50), (50, 300, 30, 50)], tall_boxes
+
+    wide_binary = np.zeros((160, 420), dtype=np.uint8)
+    wide_binary[158:160, 300:350] = 255  # touches bottom edge (y >= h - 2)
+    wide_binary[50:100, 300:330] = 255
+    assert contour_boxes_in_band(wide_binary, 40, 159) == [(300, 50, 30, 50)]
+
+
 if __name__ == "__main__":
     test_merge_is_symmetric_for_distant_and_broken_strokes()
     test_line_height_protects_thin_letters_but_not_short_noise()
@@ -215,4 +256,5 @@ if __name__ == "__main__":
     test_nearby_full_height_strokes_are_not_fragments()
     test_uniform_light_background_keeps_strokes_and_counters()
     test_compact_neighboring_glyphs_still_split()
+    test_rectangular_bounds_and_line_bands_on_light_and_dark()
     print("[+] segmentation tests passed")
