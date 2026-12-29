@@ -25,6 +25,8 @@
 
 `recognize` uses mean border brightness 127 to select the background path. For dark ink with a uniform bright border, an inverse Otsu mask preserves thick strokes when the threshold is in [80, 175]. Other light backgrounds use an odd Gaussian kernel around 8% of the longer side, CLAHE (2.0, 8×8) and an adaptive window around 1.5% (minimum 3, constant 4). Dark backgrounds use median/Gaussian filtering and Otsu without division. The desktop preview and recognition both use `binarize_roi`. The preview inverts the mask for display. Only the legacy `camera_detect.py` uses a fixed 51×51 background kernel.
 
+Both the line-band contour filter and the fallback for missing bands use the original image dimensions. Regression cases cover left and right glyphs in wide crops, separate lines in tall crops and square controls on light and dark backgrounds.
+
 Segmentation estimates horizontal bands, then applies 2×2 closing/opening, contour filtering, and iterative merging within each band. Column projection valleys are checked in order of increasing ink density. A candidate span must be at least 18 pixels wide and at least 1.18 times the box height. Each side needs ink in at least 54% of the rows, and the valley must be deep enough relative to both peaks. If a slice is too small, the full box is retained. Pixel thresholds and square ROIs limit support for cursive and vertical layouts.
 
 Complementary anchors align contours with the source image. Components that survive opening retain their fine endpoints. A dot can rejoin a narrow stem across bands. Three stems with two continuous upper arches stay together in a compact box.
@@ -104,7 +106,7 @@ These are not current camera metrics. M1 adds random shifts; M2 directly uses da
 
 ## Validation and further work
 
-Seventeen segmentation cases, seven correction cases and 64 offline tests passed. In a separate CPU check with the released weights, OpenCV SIMPLEX samples of `HELLO` and `HELL0` each yielded five boxes (scale 2.2 or 2.4, thickness 5). Both produced raw `HELL0` and corrected `HELLO`. Check the raw reading when a code resembles a word. These synthetic samples do not measure handwriting accuracy.
+Eighteen segmentation cases, seven correction cases and 65 offline tests passed. In a separate CPU check with the released weights, OpenCV SIMPLEX samples of `HELLO` and `HELL0` each yielded five boxes (scale 2.2 or 2.4, thickness 5). Both produced raw `HELL0` and corrected `HELLO`. Check the raw reading when a code resembles a word. These synthetic samples do not measure handwriting accuracy.
 
 Bounding boxes are sorted before merging. Containment is checked in both directions, and a narrow stroke near the line height can survive the relative area filter. On synthetic OpenCV SIMPLEX samples (scale 2.2, thickness 4), `INPUT`, `HIT` and `KIT` produced 5, 3 and 3 boxes. The historical model read the single vertical stroke as `1` in all three samples.
 
