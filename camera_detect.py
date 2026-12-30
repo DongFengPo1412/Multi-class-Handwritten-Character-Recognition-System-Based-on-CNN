@@ -11,6 +11,7 @@ from src.camera_io import available_cameras, open_camera, read_frame, release_ca
 from src.local_ocr import segment_character_boxes
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
+from threading import Event
 
 # 初始化纠错器
 corrector = HandwrittenCorrector()
@@ -490,6 +491,18 @@ def run_camera_loop(available_cams, model, device, executor, cleanup):
     debug_enabled = False
     latest_debug_frame = None
     cloud_future = None
+    cloud_cancel = None
+
+    def cancel_cloud_task():
+        nonlocal cloud_future, cloud_cancel
+        if cloud_cancel is not None:
+            cloud_cancel.set()
+            cloud_cancel = None
+        if cloud_future is not None:
+            cloud_future.cancel()
+            cloud_future = None
+
+    cleanup.callback(cancel_cloud_task)
 
     print("\n" + "=" * 50)
     print("[Info] 实时字符识别系统已启动！")
@@ -506,11 +519,10 @@ def run_camera_loop(available_cams, model, device, executor, cleanup):
 
     key = -1
     while True:
-        # A pending call may already be running. Drop its handle even when
-        # cancellation fails, so it can never publish into a newer view.
-        if key in (ord('b'), ord('c'), ord('q')) and cloud_future is not None:
-            cloud_future.cancel()
-            cloud_future = None
+        # A pending call may already be running. Signal its per-frame token first,
+        # then drop the handle so it neither submits nor publishes into a newer view.
+        if key in (ord('b'), ord('c'), ord('q')):
+            cancel_cloud_task()
 
         # ----------------------------------------------------
         # 按键交互 2：开启/关闭百度手写 OCR
@@ -609,9 +621,12 @@ def run_camera_loop(available_cams, model, device, executor, cleanup):
 
         # 轮询百度云 OCR 识别线程结果
         if cloud_future is not None and cloud_future.done():
+            cancelled = cloud_cancel is not None and cloud_cancel.is_set()
             try:
                 res, err = cloud_future.result()
-                if res is not None:
+                if cancelled:
+                    pass
+                elif res is not None:
                     cloud_result = res.text or "(无文本)"
                     cloud_confidence = res.average_confidence
                     cloud_status = "done"
@@ -623,9 +638,11 @@ def run_camera_loop(available_cams, model, device, executor, cleanup):
                     cloud_status = "failed"
                     print(f"[Baidu OCR] 云识别失败: {err}")
             except Exception as ex:
-                cloud_status = "failed"
-                print(f"[Baidu OCR] 云识别处理异常: {ex}")
+                if not cancelled:
+                    cloud_status = "failed"
+                    print(f"[Baidu OCR] 云识别处理异常: {ex}")
             cloud_future = None
+            cloud_cancel = None
 
         dashboard = render_dashboard(
             frame=frame,
@@ -654,9 +671,7 @@ def run_camera_loop(available_cams, model, device, executor, cleanup):
         # ----------------------------------------------------
         if key == ord(' '):
             latest_debug_frame = None
-            if cloud_future is not None:
-                cloud_future.cancel()
-                cloud_future = None
+            cancel_cloud_task()
             final_result = ""
             raw_result = ""
             cloud_result = ""
@@ -780,13 +795,23 @@ def run_camera_loop(available_cams, model, device, executor, cleanup):
                 cloud_status = "requesting"
                 if debug_enabled:
                     cv2.imshow("Debug: Baidu OCR Input", roi)
-                def run_cloud_task(image_roi):
+                cancel = Event()
+                cloud_cancel = cancel
+
+                def run_cloud_task(image_roi, cancel_event):
+                    if cancel_event.is_set():
+                        return None, None
                     try:
-                        res = cloud_ocr.recognize_ndarray(image_roi)
+                        res = cloud_ocr.recognize_ndarray(image_roi, cancel=cancel_event)
+                        if cancel_event.is_set():
+                            return None, None
                         return res, None
                     except Exception as ex:
+                        if cancel_event.is_set():
+                            return None, None
                         return None, str(ex)
-                cloud_future = executor.submit(run_cloud_task, roi.copy())
+
+                cloud_future = executor.submit(run_cloud_task, roi.copy(), cancel)
             elif cloud_ocr is None:
                 cloud_status = "unavailable"
             else:

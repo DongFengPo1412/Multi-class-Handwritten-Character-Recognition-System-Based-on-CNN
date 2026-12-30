@@ -1,7 +1,9 @@
 """Exercise desktop controls and the OpenCV loop without a camera or network."""
+import base64
 import tkinter as tk
 import unittest
-from concurrent.futures import Future
+from concurrent.futures import Future, ThreadPoolExecutor
+from threading import Event
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -11,6 +13,7 @@ import torch
 
 import camera_detect as camera
 from desktop_app import OCRDesktopApp
+from src.baidu_ocr import BaiduOCRClient
 
 
 class DesktopShortcutTests(unittest.TestCase):
@@ -227,3 +230,173 @@ class CameraLoopTests(unittest.TestCase):
         views, _ = self.run_loop(iter("cdq"), [(False, None), (True, large), (False, None)])
         self.assertEqual(views[0]["current_cam"], 1)
         self.assertEqual(views[0]["roi_rect"], (145, 65, 495, 415))
+
+    def _run_real_cloud_loop(self, keys_fn, frames, imencode_fn, client, futures=None):
+        cap = Mock()
+        cap.read.side_effect = frames
+        views = []
+        submissions = []
+        pool_calls = []
+        if futures is None:
+            futures = []
+
+        def fake_post(url, params=None, data=None, headers=None, timeout=None):
+            submissions.append(data["image"])
+            resp = Mock()
+            resp.raise_for_status = Mock()
+            resp.json.return_value = {
+                "words_result": [{"words": f"OK-{len(submissions)}", "probability": {"average": 0.99}}]
+            }
+            return resp
+
+        def make_pool(*args, **kwargs):
+            pool_calls.append((args, kwargs))
+            pool = ThreadPoolExecutor(*args, **kwargs)
+            orig_submit = pool.submit
+
+            def tracked_submit(*s_args, **s_kwargs):
+                fut = orig_submit(*s_args, **s_kwargs)
+                futures.append(fut)
+                return fut
+
+            pool.submit = tracked_submit
+            return pool
+
+        def render(**view):
+            views.append(view)
+            return view["frame"]
+
+        with patch.multiple(camera.cv2, VideoCapture=Mock(return_value=cap),
+                            namedWindow=Mock(), resizeWindow=Mock(),
+                            imshow=Mock(), destroyWindow=Mock(),
+                            waitKey=keys_fn, destroyAllWindows=Mock()), \
+             patch.multiple(camera, scan_cameras=lambda: [0, 1], render_dashboard=render,
+                            create_cloud_ocr=lambda: (client, True, "enabled"),
+                            ThreadPoolExecutor=make_pool, HandwrittenCNN=Mock(),
+                            predict_with_tta=lambda *_: torch.ones(1, 62) / 62,
+                            corrector=Mock(decode_sequence=Mock(return_value=("r", "r", "text")))), \
+             patch.object(camera, "load_weights"), \
+             patch("src.baidu_ocr.cv2.imencode", side_effect=imencode_fn), \
+             patch("src.baidu_ocr.requests.post", side_effect=fake_post):
+            camera.main()
+
+        self.assertEqual(pool_calls, [((), {"max_workers": 1})])
+        return views, submissions, futures
+
+    def _make_stub_cloud_client(self):
+        client = BaiduOCRClient.__new__(BaiduOCRClient)
+        client.api_key = "test-key"
+        client.secret_key = "test-secret"
+        client.access_token = "test-token"
+        return client
+
+    def test_cancel_while_encoding_blocks_submission_and_writeback(self):
+        frame = np.full((240, 320, 3), 255, np.uint8)
+        cv2.putText(frame, "r", (80, 100), cv2.FONT_HERSHEY_SIMPLEX, 2, (0, 0, 0), 4)
+
+        for action in ("b", "c", "q"):
+            with self.subTest(action=action):
+                client = self._make_stub_cloud_client()
+                encode_entered = Event()
+                allow_encode = Event()
+                futures = []
+
+                def slow_imencode(ext, img):
+                    encode_entered.set()
+                    self.assertTrue(allow_encode.wait(timeout=2))
+                    return True, np.array([1, 2, 3], dtype=np.uint8)
+
+                step = 0
+
+                def press(_delay):
+                    nonlocal step
+                    step += 1
+                    if step == 1:
+                        return ord(" ")
+                    if step == 2:
+                        self.assertTrue(encode_entered.wait(timeout=2))
+                        return ord(action)
+                    if step == 3:
+                        allow_encode.set()
+                        self.assertEqual(futures[-1].result(timeout=2), (None, None))
+                        return -1
+                    return ord("q")
+
+                views, submissions, _ = self._run_real_cloud_loop(
+                    press, [(True, frame)] * 6, slow_imencode, client, futures=futures
+                )
+                if action == "q":
+                    allow_encode.set()
+                    self.assertEqual(futures[-1].result(timeout=2), (None, None))
+
+                self.assertEqual(len(submissions), 0)
+                self.assertFalse(any(v["cloud_status"] == "done" or v["cloud_result"] for v in views))
+
+    def test_rerecognition_while_encoding_cancels_old_and_completes_new(self):
+        frame = np.full((240, 320, 3), 255, np.uint8)
+        cv2.putText(frame, "r", (80, 100), cv2.FONT_HERSHEY_SIMPLEX, 2, (0, 0, 0), 4)
+        client = self._make_stub_cloud_client()
+        first_entered = Event()
+        allow_first = Event()
+        futures = []
+        encode_calls = 0
+
+        def imencode_fn(ext, img):
+            nonlocal encode_calls
+            encode_calls += 1
+            if encode_calls == 1:
+                first_entered.set()
+                self.assertTrue(allow_first.wait(timeout=2))
+                return True, np.array([1], dtype=np.uint8)
+            return True, np.array([2], dtype=np.uint8)
+
+        step = 0
+
+        def press(_delay):
+            nonlocal step
+            step += 1
+            if step == 1:
+                return ord(" ")
+            if step == 2:
+                self.assertTrue(first_entered.wait(timeout=2))
+                return ord(" ")
+            if step == 3:
+                allow_first.set()
+                self.assertEqual(futures[0].result(timeout=2), (None, None))
+                futures[1].result(timeout=2)
+                return -1
+            return ord("q")
+
+        views, submissions, _ = self._run_real_cloud_loop(
+            press, [(True, frame)] * 6, imencode_fn, client, futures=futures
+        )
+        self.assertEqual(submissions, [base64.b64encode(b"\x02").decode("ascii")])
+        self.assertEqual(views[-1]["cloud_status"], "done")
+        self.assertEqual(views[-1]["cloud_result"], "OK-1")
+
+    def test_normal_cloud_recognition_submits_and_writes_back(self):
+        frame = np.full((240, 320, 3), 255, np.uint8)
+        cv2.putText(frame, "r", (80, 100), cv2.FONT_HERSHEY_SIMPLEX, 2, (0, 0, 0), 4)
+        client = self._make_stub_cloud_client()
+        futures = []
+
+        step = 0
+
+        def press(_delay):
+            nonlocal step
+            step += 1
+            if step == 1:
+                return ord(" ")
+            if step == 2:
+                futures[0].result(timeout=2)
+                return -1
+            return ord("q")
+
+        views, submissions, _ = self._run_real_cloud_loop(
+            press, [(True, frame)] * 4,
+            lambda ext, img: (True, np.array([1, 2, 3], dtype=np.uint8)),
+            client, futures=futures
+        )
+        self.assertEqual(len(submissions), 1)
+        self.assertEqual(views[-1]["cloud_status"], "done")
+        self.assertEqual(views[-1]["cloud_result"], "OK-1")
